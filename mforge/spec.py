@@ -100,7 +100,9 @@ def resolve_spec(spec: dict, settings: Settings, blocked: frozenset[str] | None 
     for char, macros in out["chars"].items():
         if len(macros) > settings.max_char_macros:
             raise ValidationError(
-                f"too many macros for {char} ({len(macros)} > {settings.max_char_macros})")
+                f"too many macros for {char} ({len(macros)} > {settings.max_char_macros}): remove "
+                "one or make one account-wide (no 'char'). Now: "
+                + ", ".join(str(m["name"]) for m in macros))
     return out
 
 
@@ -131,6 +133,37 @@ def new_entries(old: dict, new: dict) -> list[dict]:
     """The entries of ``new`` that are not in ``old`` at all (same name in the same scope)."""
     before = _macro_map(old)
     return [m for m in new.get("macros", []) if isinstance(m, dict) and _key(m) not in before]
+
+
+def overflow_to_account(spec: dict, fresh: list[dict], max_char: int,
+                        max_account: int) -> list[str]:
+    """Move new macros of a character whose list is over ``max_char`` to account-wide, in place.
+
+    Only entries of ``fresh`` (the macros a request just added) move, the last ones first, and only
+    while the account list has room and holds no macro of the same name. Returns the moved names.
+    """
+    counts: dict[str, int] = {}
+    account: set[str] = set()
+    for macro in spec.get("macros", []):
+        if not isinstance(macro, dict):
+            continue
+        scope = _key(macro)[0]
+        if scope == "account":
+            account.add(str(macro.get("name")))
+        else:
+            counts[scope] = counts.get(scope, 0) + 1
+    moved: list[str] = []
+    for entry in reversed(fresh):
+        scope, name = _key(entry)
+        if scope == "account" or counts.get(scope, 0) <= max_char:
+            continue
+        if len(account) >= max_account or name in account:
+            continue
+        entry.pop("char", None)
+        counts[scope] -= 1
+        account.add(name)
+        moved.append(name)
+    return moved[::-1]
 
 
 def _remove_set(spec: dict) -> set[tuple[str, str]]:

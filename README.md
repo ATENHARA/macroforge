@@ -197,7 +197,7 @@ with its cost. Details: [docs/SECURITY.md](docs/SECURITY.md).
 | `wow_dir` | `C:\Program Files (x86)\World of Warcraft\_forever_` | the client folder containing `Interface` and `WTF` |
 | `account` | empty = every account | pin one account: its folder name under `WTF\Account` in the game folder (a long number followed by `#1`, not your login). The addon itself always works for all accounts; this only limits whose saved data (your spell list) is read |
 | `product` | derived from `wow_dir` | product code in `.build.info` (`wowf` for `_forever_`, `wow_classic` for `_classic_`) |
-| `max_account_macros`, `max_char_macros` | 120, 18 | macro slot limits |
+| `max_account_macros`, `max_char_macros` | 120, 18 | macro slot limits; a new `/mf ask` macro for a full character is saved account-wide |
 | `claude_path` | auto | full path of `claude.exe` (executed as-is; must exist) |
 | `agent_backend` | `claude` | `claude`, or `openai` for any OpenAI-style endpoint (GPT, Ollama, LM Studio, ...) |
 | `agent_model` | CLI default (Sonnet 5.5 so far) | model for in-game requests (required for `openai`); `claude-haiku-5-5` used about 15x less in our test, with slightly less careful macros |

@@ -31,7 +31,7 @@ from .settings import Settings
 from .shots import (GIVE_UP_SECONDS, STALE_LOOK_LIMIT, ShotScanner, cleanup, read_request,
                     retry_stuck)
 from .spec import (changed_macros, check_removals, describe_changes, diff_specs, load_spec,
-                   new_entries, read_spec, resolve_spec)
+                   new_entries, overflow_to_account, read_spec, resolve_spec)
 from .validate import (SCOPES, Request, check_blocked, clean_macro, parse_request,
                        sanitize_reply)
 
@@ -199,7 +199,8 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
     once needs the word CONFIRM in it, so one loose sentence cannot wipe out a macro collection.
     The spec comes back with any unusable icon replaced by the default one, and with every NEW macro
     saved where the player chose (``scope`` ``char`` for ``char``'s own macros, ``account`` for all
-    characters; empty leaves it as the model wrote it). Existing macros stay where they are.
+    characters; empty leaves it as the model wrote it). Existing macros stay where they are. A new
+    macro that would put its character over ``max_char_macros`` is saved account-wide instead.
     """
     try:
         candidate = json.loads(candidate_text)
@@ -208,11 +209,14 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
     if not isinstance(candidate, dict) or not isinstance(candidate.get("macros"), list):
         raise ValidationError("macros.json must be an object with a 'macros' list")
     current = read_spec(settings.spec)
-    for entry in new_entries(current, candidate) if scope in SCOPES else []:
+    fresh = new_entries(current, candidate)
+    for entry in fresh if scope in SCOPES else []:
         if scope == "account":
             entry.pop("char", None)
         else:
             entry["char"] = char
+    moved = overflow_to_account(candidate, fresh, settings.max_char_macros,
+                                settings.max_account_macros)
     check_removals(current, candidate)
     for entry in changed_macros(current, candidate):  # a request may only make what it asked for
         is_script = entry.get("kind") == "script"
@@ -241,7 +245,10 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
             f"That would remove or change {len(touched)} of your macros "
             f"({', '.join(touched)[:100]}). Nothing was changed. If you really want that, ask "
             "again and include the word CONFIRM.")
-    return candidate, len(findings) + len(icon_notes), describe_changes(changes)
+    summary = describe_changes(changes)
+    if moved:
+        summary += f"; character macros full, saved account-wide: {', '.join(moved)[:80]}"
+    return candidate, len(findings) + len(icon_notes), summary
 
 
 ACK_TEXT = "Got your request, working on it..."

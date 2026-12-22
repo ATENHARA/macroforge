@@ -381,6 +381,47 @@ class RunLoopTests(WatcherCase):
             watcher.run_watcher(self.settings, sleep=lambda s: None, stop=lambda: True)  # stale lock taken over
 
 
+class FullCharacterTests(WatcherCase):
+    """A character's list is full (Test Char already has Fear MO; the account has Tap)."""
+
+    def macros_by_name(self):
+        return {m["name"]: m for m in json.loads(self.spec_text())["macros"]}
+
+    def test_a_new_macro_goes_account_wide_when_the_character_is_full(self):
+        full = dataclasses.replace(self.settings, max_char_macros=1)
+        reply = self.handle(settings=full)
+        self.assertIn("character macros full, saved account-wide: Corr", reply)
+        self.assertIn("Added: Corr", reply)
+        corr = self.macros_by_name()["Corr"]
+        self.assertNotIn("char", corr)
+        self.assertEqual(self.macros_by_name()["Fear MO"]["char"], "Test Char")  # stays put
+
+    def test_the_character_scope_chosen_in_game_also_overflows(self):
+        full = dataclasses.replace(self.settings, max_char_macros=1)
+        reply = self.handle(request(scope="char"), settings=full)
+        self.assertIn("saved account-wide", reply)
+        self.assertNotIn("char", self.macros_by_name()["Corr"])
+
+    def test_room_on_the_character_keeps_it_there(self):
+        reply = self.handle()
+        self.assertNotIn("account-wide", reply)
+        self.assertEqual(self.macros_by_name()["Corr"]["char"], "Test Char")
+
+    def test_both_lists_full_is_refused_and_names_the_macros(self):
+        full = dataclasses.replace(self.settings, max_char_macros=1, max_account_macros=1)
+        before = self.spec_text()
+        reply = self.handle(settings=full)
+        self.assertRejected(reply, "too many macros for Test Char (2 > 1)", "account-wide",
+                            "Fear MO", "Corr")
+        self.assertEqual(self.spec_text(), before)
+
+    def test_an_account_macro_of_the_same_name_is_not_overwritten(self):
+        full = dataclasses.replace(self.settings, max_char_macros=1)
+        tap = dict(NEW_MACRO, name="Tap")
+        reply = self.handle(runner=fake_process(add_macro(tap)), settings=full)
+        self.assertRejected(reply, "too many macros for Test Char")
+
+
 class LockTests(unittest.TestCase):
     def setUp(self):
         self.sb = Sandbox()
