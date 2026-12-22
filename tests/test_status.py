@@ -164,7 +164,8 @@ class WatcherAndAiTests(StatusCase):
         os.utime(pid_file, (future, future))
         self.assertTrue(status.check_watcher(self.settings).ok)
         os.utime(pid_file, (100, 100))
-        check = status.check_watcher(self.settings)
+        with mock.patch("mforge.watcher.process_started", return_value=50):
+            check = status.check_watcher(self.settings)
         self.assertFalse(check.ok)
         self.assertIn("older than", check.detail)
 

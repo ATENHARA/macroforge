@@ -23,7 +23,7 @@ from .settings import DEFAULT_ROOT, Settings
 from .spec import load_spec, read_spec
 from .spells import class_spells, load_spells
 from .validate import strip_bad_chars
-from .watcher import load_replies
+from .watcher import load_replies, rollback
 
 DESCRIPTION = ("MacroForge: turn a macros.json spec into WoW macros. "
                "Run a command with --help for details.")
@@ -59,16 +59,19 @@ def cmd_spell(settings: Settings, args: argparse.Namespace) -> int:
 def cmd_spells(settings: Settings, args: argparse.Namespace) -> int:
     """List every spell a class can learn and save the table for the agent."""
     rows = class_spells(settings.data, args.cls)
+    name = args.cls.lower()  # known to be a real class: class_spells raised otherwise
+    # always the full table: the filters below only choose what is shown
+    atomic_write_text(settings.data / f"spells_{name}.json", json.dumps(rows, indent=1))
+    total = len(rows)
     if args.max_level:
         rows = [r for r in rows if 0 < r["level"] <= args.max_level]
     if args.find:
         rows = [r for r in rows if args.find.lower() in r["name"].lower()]
-    name = args.cls.lower()  # known to be a real class: class_spells raised otherwise
-    atomic_write_text(settings.data / f"spells_{name}.json", json.dumps(rows, indent=1))
     for r in rows:
         print(f"L{r['level']:>2}  {show(r['name']):<28} {show(r['rank']):<10} id={r['id']:<7} "
               f"icon={r['icon']:<8} [{show(r['line'])}]")
-    print(f"-- {len(rows)} spell(s); saved data/spells_{name}.json", file=sys.stderr)
+    print(f"-- {len(rows)} spell(s); saved all {total} to data/spells_{name}.json",
+          file=sys.stderr)
     return 0
 
 
@@ -185,13 +188,10 @@ def cmd_startup(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def cmd_rollback(settings: Settings, args: argparse.Namespace) -> int:
-    """Restore the newest backup of macros.json."""
-    folder = settings.data / "backups"
-    backups = sorted(folder.glob("macros-*.json")) if folder.exists() else []
-    if not backups:
-        raise ValidationError("no backups yet")
-    atomic_write_text(settings.spec, backups[-1].read_text(encoding="utf-8"))
-    print(f"restored macros.json from {backups[-1].name}; run build + install to apply")
+    """Undo the last change to macros.json (run it again to go back further)."""
+    restored, kept = rollback(settings)
+    print(f"restored macros.json from {restored.name}; run build + install to apply\n"
+          f"(the version it replaced is kept as data/backups/{kept.name})")
     return 0
 
 
@@ -266,7 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("startup", cmd_startup, "run the watcher hidden at Windows login")
     sp.add_argument("--remove", action="store_true", help="remove the Startup launcher")
     sp.add_argument("--now", action="store_true", help="also start it right away")
-    add("rollback", cmd_rollback, "restore the last backup of macros.json")
+    add("rollback", cmd_rollback, "undo the last change to macros.json (repeat to go back further)")
     sp = add("setup", cmd_setup, "guided first-time setup (finds the game, installs everything)")
     sp.set_defaults(standalone=True)
     sp.add_argument("--wow-dir", help="client folder, e.g. C:/Games/WoW/_forever_")

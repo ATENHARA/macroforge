@@ -123,8 +123,8 @@ def check_writable(addons: Path) -> None:
             "AddOns folder.") from None
 
 
-def write_config(root: Path, updates: dict) -> Path:
-    """Merge ``updates`` into ``config.json`` (other keys are kept)."""
+def write_config(root: Path, updates: dict, drop: tuple[str, ...] = ()) -> Path:
+    """Merge ``updates`` into ``config.json`` and take out ``drop`` (other keys are kept)."""
     path = root / "config.json"
     current: dict = {}
     if path.exists():
@@ -134,6 +134,7 @@ def write_config(root: Path, updates: dict) -> Path:
             raise ValidationError(f"cannot read {path}: {exc}") from None
         if isinstance(loaded, dict):
             current = loaded
+    current = {key: value for key, value in current.items() if key not in drop}
     current.update(updates)
     atomic_write_text(path, json.dumps(current, indent=2) + "\n")
     return path
@@ -249,7 +250,9 @@ class Wizard:
         self.step(1, "Find your game and account")
         game = self.pick_game(wow_dir)
         chosen = self.pick_account(game, account)
-        write_config(self.root, {"wow_dir": str(game), **({"account": chosen} if chosen else {})})
+        # choosing "All my accounts" undoes an earlier choice of one; --yes chooses nothing
+        write_config(self.root, {"wow_dir": str(game), **({"account": chosen} if chosen else {})},
+                     drop=() if chosen or self.assume_yes else ("account",))
         settings = Settings.load(self.root)
         check_writable(check_addons_dir(settings))
         self.out(f"Game: {game}\n{self.describe_accounts(game, chosen)}\n"

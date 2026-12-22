@@ -10,7 +10,7 @@ from typing import Callable
 from .assets import read_text
 from .errors import ValidationError
 from .fsutil import atomic_write_bytes, atomic_write_text, is_link
-from .lua import render_data, render_suggestions
+from .lua import render_data, render_suggestions, replace_replies
 from .settings import Settings
 from .suggest import load_suggestions
 
@@ -51,6 +51,21 @@ def build_addon(settings: Settings, spec: dict, replies: list[dict],
         report(f"  warn: {problem}")
     atomic_write_text(out / "MacroForgeSuggestions.lua",
                       render_suggestions(ideas.macros, ideas.scripts))
+    return rev
+
+
+def refresh_replies(settings: Settings, replies: list[dict]) -> int:
+    """Put new replies into the data built last, leaving its macros as they are.
+
+    For when ``macros.json`` cannot be built (a typo, say): the player still gets an answer.
+    """
+    path = settings.build / "MacroForgeData.lua"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValidationError("nothing was built before") from exc
+    rev = int(time.time())
+    atomic_write_text(path, replace_replies(text, rev, replies))
     return rev
 
 

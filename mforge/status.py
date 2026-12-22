@@ -181,14 +181,14 @@ def check_script_examples(settings: Settings) -> Check:
 
 def check_watcher(settings: Settings) -> Check:
     """The watcher (in-game requests) is running and was started after the code last changed."""
-    from .watcher import pid_running
+    from .watcher import lock_is_live
     uses_requests = startup_file_exists()
     pid_file = settings.data / "watcher.pid"
     try:
         pid = int(_read(pid_file).strip() or "0")
     except ValueError:
         pid = 0
-    if not pid or not pid_running(pid):
+    if not pid or not lock_is_live(pid_file, pid):
         if uses_requests:
             return Check("watcher", False, "not running", "python macroforge.py startup --now")
         return Check("watcher", True, "not set up (only needed for in-game requests)")

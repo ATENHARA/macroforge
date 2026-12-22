@@ -18,13 +18,23 @@ denied_namespaces = [
   "C_AuctionHouse", "C_TradeSkillUI", "C_AddOns", "C_CVar", "C_Timer", "C_Calendar",
 ]
 
+# In a `C_` namespace only reading functions (see query_member) may be called, except in these, whose
+# other functions are harmless: display, maps, tracking, sounds, pet names and calculations. A new
+# namespace in a game update is read-only until it is added here.
+action_namespaces = [
+  "C_ColorUtil", "C_CombatLog", "C_CurveUtil", "C_DamageMeter", "C_DateAndTime", "C_DurationUtil",
+  "C_EditMode", "C_EncodingUtil", "C_Intl", "C_Map", "C_Minimap", "C_MountJournal", "C_NamePlate",
+  "C_NewItems", "C_PetInfo", "C_QuestLog", "C_Reputation", "C_Sound", "C_Spell", "C_StringUtil", "C_SuperTrack",
+  "C_TTSSettings", "C_Texture", "C_ToyBox", "C_UI", "C_UnitAuras",
+]
+
 # CVars `SetCVar` may not touch (account, realm, privacy and scripting settings), matched
 # case-insensitively against the whole name. The name must be written out in the script.
 denied_cvars = [
   "portal", "realmlist", "realmname", "accountname", "savedaccountname", "scriptmemory",
   "scriptprofile", "readtos", "readeula", "locale", "textlocale", "audiolocale",
   ".*password.*", ".*token.*", ".*auth.*", ".*account.*", ".*region.*", "taintlog",
-  "checkaddonversion", "launcherloginname", ".*lastaccepted.*",
+  "checkaddonversion", ".*dangerousscripts.*", "launcherloginname", ".*lastaccepted.*",
 ]
 
 # Names that open the door to arbitrary names, other code or the machine, or that build code that
@@ -105,27 +115,27 @@ higher_order = ["gsub", "sort", "tsort", "foreach", "foreachi", "securecall"]
 no_loop_functions = ["gsub", "strreplace"]
 growers = ["format", "strjoin", "concat", "tconcat"]
 # Read-only looking names: free to call as often as wanted.
-query_name = "^(Get|Is|Has|Can|Unit)[A-Za-z0-9_]*$"
-query_member = "^(Get|Is|Has|Can|Find|Does)[A-Za-z0-9_]*$"
+query_name = "^(Get|Is|Has|Can(?!cel)|Unit(?!Popup))[A-Za-z0-9_]*$"
+query_member = "^(Get|Is|Has|Can(?!cel)|Find|Does)[A-Za-z0-9_]*$"
 constant = "^[A-Z][A-Z0-9_]+$"  # CONSTANTS and data tables such as RAID_CLASS_COLORS
 
 # Function families, matched against the function's own name (the last part of a dotted name).
 # The first matching entry wins; the reason is shown to the player.
 [[denied]]
 reason = "casts, targets or attacks for you (put a spell in a normal macro line instead)"
-pattern = "^(Cast\\w*|UseAction|Target\\w*|Assist\\w*|Focus\\w*|ClearFocus|ClearTarget|AttackTarget|PetAttack|PetStopAttack|PetFollow|PetPassiveMode|PetDefensiveMode|PetAssistMode|StartAttack|StopAttack|SpellStopCasting|SpellStopTargeting|SpellTargetUnit|SpellTargetItem|SpellCanTargetUnit)$"
+pattern = "^(Cast\\w*|UseAction|Target\\w*|Assist\\w*|Focus\\w*|ClearFocus|ClearTarget|AttackTarget|PetAttack|PetStopAttack|PetFollow|PetPassiveMode|PetDefensiveMode|PetDefensiveAssistMode|PetAggressiveMode|PetAssistMode|PetWait|PetMoveTo|PetDismiss|StartAttack|StopAttack|SpellStopCasting|SpellStopTargeting|SpellTargetUnit|SpellTargetItem|SpellCanTargetUnit)$"
 
 [[denied]]
 reason = "sends chat messages or contacts other players"
-pattern = "^(SendChatMessage|SendAddonMessage|SendMail|SendSystemMessage|BNSend\\w*|JoinChannel\\w*|JoinTemporaryChannel|LeaveChannel\\w*|AddFriend|AddIgnore|AddOrDelIgnore|AddOrRemoveFriend|RemoveFriend|DelIgnore|SetFriendNotes|ReplyTell|ChatEdit_\\w+|ChatFrame_Send\\w*)$"
+pattern = "^(Send\\w*|BN(Send|Accept|Decline|Invite|Remove|Request|Set|Summon)\\w*|Report\\w*|GM(Report|Request|Response|Survey)\\w*|OfferPetition|SignPetition|SetChannelOwner|SetChannelPassword|JoinChannel\\w*|JoinTemporaryChannel|LeaveChannel\\w*|AddFriend|AddIgnore|AddOrDelIgnore|AddOrRemoveFriend|RemoveFriend|DelIgnore|SetFriendNotes|ReplyTell|ChatEdit_\\w+|ChatFrame_Send\\w*)$"
 
 [[denied]]
 reason = "manages your group, guild or trades"
-pattern = "^(Invite\\w*|Uninvite\\w*|LeaveParty|Promote\\w*|Demote\\w*|Kick\\w*|Disband\\w*|ConvertTo\\w+|Guild\\w*|SetGuild\\w*|SetLoot\\w*|InitiateTrade|AcceptTrade|CancelTrade|ClickTradeButton|AddTradeMoney|SetTradeMoney|Join\\w*|Leave\\w*|Queue\\w*|Enter\\w*)$"
+pattern = "^(Invite\\w*|Uninvite\\w*|LeaveParty|Promote\\w*|Demote\\w*|Kick\\w*|Disband\\w*|ConvertTo\\w+|Guild\\w*|SetGuild\\w*|SetLoot\\w*|BeginTrade|InitiateTrade|AcceptTrade|SetTradeCurrency|SetEveryoneIsAssistant|SetPartyAssignment|ClearPartyAssignment|SetRaidSubgroup|SetLFG\\w*|StartDuel|Start\\w*WarGame\\w*|BattlefieldMgr\\w*|CancelTrade|ClickTradeButton|AddTradeMoney|SetTradeMoney|Join\\w*|Leave\\w*|Queue\\w*|Enter\\w*)$"
 
 [[denied]]
 reason = "moves, uses, sells, buys or destroys items and gold"
-pattern = "^(Use\\w*|Pickup\\w*|Drop\\w*|Equip\\w*|Unequip\\w*|Buy\\w*|Sell\\w*|Take\\w*|Delete\\w*|Destroy\\w*|Split\\w*|Swap\\w*|Sort\\w*|Loot\\w*|ConfirmLoot\\w*|Repair\\w*|DepositGuildBankMoney|WithdrawGuildBankMoney|PostAuction|StartAuction|PlaceAuctionBid|CancelAuction|DoTradeSkill|DoCraft|CraftItem|CloseTradeSkill)$"
+pattern = "^(Use\\w*|Pickup\\w*|Put\\w*|Purchase\\w*|Refund\\w*|Socket\\w*|AutoEquip\\w*|AutoStore\\w*|AutoLoot\\w*|SetSendMail\\w*|DoMasterLootRoll|RemoveItem\\w*|Drop\\w*|Equip\\w*|Unequip\\w*|Buy\\w*|Sell\\w*|Take\\w*|Delete\\w*|Destroy\\w*|Split\\w*|Swap\\w*|Sort\\w*|Loot\\w*|ConfirmLoot\\w*|Repair\\w*|DepositGuildBankMoney|WithdrawGuildBankMoney|PostAuction|StartAuction|PlaceAuctionBid|CancelAuction|DoTradeSkill|DoCraft|CraftItem|CloseTradeSkill)$"
 
 [[denied]]
 reason = "accepts or confirms things for you (quests, dialogs, queues)"
@@ -133,12 +143,16 @@ pattern = "^(Accept\\w*|Decline\\w*|Confirm\\w*|Complete\\w*|Abandon\\w*|StaticP
 
 [[denied]]
 reason = "moves your character or the camera for you"
-pattern = "^(Move\\w*|Strafe\\w*|Turn\\w*|Jump\\w*|Follow\\w*|Sit\\w*|Ascend\\w*|Descend\\w*|ToggleAutoRun|Mouselook\\w*|CameraOrSelectOrMove\\w*|TurnOrAction\\w*)$"
+pattern = "^(Move\\w*|Strafe\\w*|Turn\\w*|Jump\\w*|Follow\\w*|Sit\\w*|Ascend\\w*|Descend\\w*|ToggleAutoRun|StartAutoRun|StopAutoRun|SetMoveEnabled|SetTurnEnabled|Mouselook\\w*|CameraOrSelectOrMove\\w*|TurnOrAction\\w*)$"
 
 [[denied]]
 reason = "ends your session or releases your character"
-pattern = "^(Logout|Quit|ForceQuit|CancelLogout|ConsoleExec|RepopMe|ReleaseCorpse|RetrieveCorpse|ResurrectCorpse|ResurrectHasSickness)$"
+pattern = "^(Logout|ForceLogout|Quit|ForceQuit|CancelLogout|ConsoleExec|RepopMe|ReleaseCorpse|RetrieveCorpse|ResurrectCorpse|ResurrectHasSickness)$"
 
 [[denied]]
 reason = "changes macros, key bindings or add-ons (MacroForge manages those)"
-pattern = "^(CreateMacro|EditMacro|DeleteMacro|SetBinding\\w*|SetOverrideBinding\\w*|SaveBindings|LoadBindings|EnableAddOn|DisableAddOn|EnableAllAddOns|DisableAllAddOns|LoadAddOn|SetCVarBitfield|ResetTestCVars|RegisterCVar)$"
+pattern = "^(CreateMacro|EditMacro|DeleteMacro|SetBinding\\w*|SetOverrideBinding\\w*|SaveBindings|LoadBindings|EnableAddOn|DisableAddOn|EnableAllAddOns|DisableAllAddOns|LoadAddOn|SetCVarBitfield|SetCVarToDefault|SetAllowDangerousScripts|SetConsoleKey|ClearOverrideBindings|SetModifiedClick|SetMouselookOverrideBinding|SetMacroItem|SetMacroSpell|ResetTestCVars|RegisterCVar)$"
+
+[[denied]]
+reason = "changes your talents or abandons your pet"
+pattern = "^(Learn\\w*|Unlearn\\w*|RemoveTalent|RemovePvpTalent|PetAbandon)$"

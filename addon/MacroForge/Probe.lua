@@ -25,6 +25,23 @@ local API = {
     "SecureCmdList", "hash_SlashCmdList", "MAX_ACCOUNT_MACROS", "MAX_CHARACTER_MACROS",
 }
 
+-- The game itself names some parts of other addons' windows (a template's "$parentText"), and those
+-- count as the game's. A frame that sits inside another addon's named frame is left out too.
+local function insideAddonFrame(object)
+    if type(object) ~= "table" or type(rawget(object, 0)) ~= "userdata" then return false end
+    for _ = 1, 20 do
+        local ok, parent = pcall(object.GetParent, object)
+        if not ok or type(parent) ~= "table" then return false end
+        local named, name = pcall(parent.GetName, parent)
+        if named and type(name) == "string" then
+            local checked, secure = pcall(issecurevariable, name)
+            if checked and not secure then return true end
+        end
+        object = parent
+    end
+    return false
+end
+
 -- The functions and objects this game defines, for the script checker (so a script that calls an
 -- invented function is caught before it is installed). Only names the game itself defined are
 -- recorded: issecurevariable is false for anything another addon added, so installed addons never
@@ -35,7 +52,7 @@ local function scriptApi()
         local kind = type(value)
         if type(key) == "string" and key:match("^[%a_][%w_]*$") and (kind == "function" or kind == "table") then
             local ok, secure = pcall(issecurevariable, key)
-            if ok and secure then
+            if ok and secure and not insideAddonFrame(value) then
                 names[#names + 1] = key
                 if kind == "table" and key:match("^C_") then
                     local fields = {}

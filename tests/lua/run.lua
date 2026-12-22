@@ -462,6 +462,51 @@ test("an acknowledgement from the watcher is shown but does not apply anything",
     eq(w.env.MacroForgeAnswered or 0, 0)
 end)
 
+test("once the PC has the request, polling outlasts the AI's five minutes", function()
+    local w = world({}, data())
+    w.fire("PLAYER_LOGIN")
+    w.env.SlashCmdList.MACROFORGE("ask make a macro")
+    local id = w.env.MacroForgeRequests[1].id
+    local function reply(pending)
+        return string.format('MacroForgeSlotData = { rev = 300, account = {}, chars = {}, remove = { account = {}, chars = {} }, replies = { { id = 1, req = %d, text = "done", pending = %s } } }', id, tostring(pending))
+    end
+    for i = 1, 60 do w.addon_files[string.format("MacroForge_S%03d", i)] = reply(true) end
+    w.advance(330)
+    truthy(not chat_has(w, "has not finished"), chat_dump(w))
+    truthy(count_loaded(w) <= 24, "slots used: " .. count_loaded(w))
+    for i = 1, 60 do w.addon_files[string.format("MacroForge_S%03d", i)] = reply(false) end
+    w.advance(30)
+    truthy(chat_has(w, "|r done"), chat_dump(w))
+    eq(#w.sounds, 1)
+end)
+
+test("a PC that never finishes is given up on without blaming the watcher", function()
+    local w = world({}, data())
+    w.fire("PLAYER_LOGIN")
+    w.env.SlashCmdList.MACROFORGE("ask make a macro")
+    local id = w.env.MacroForgeRequests[1].id
+    for i = 1, 60 do w.addon_files[string.format("MacroForge_S%03d", i)] = string.format('MacroForgeSlotData = { rev = 300, account = {}, chars = {}, remove = { account = {}, chars = {} }, replies = { { id = 1, req = %d, text = "Got it", pending = true } } }', id) end
+    w.advance(900)
+    truthy(chat_has(w, "has not finished"), chat_dump(w))
+    truthy(not chat_has(w, "Check that the MacroForge watcher"), chat_dump(w))
+end)
+
+test("time spent in combat does not count as waiting", function()
+    local opts = {}
+    local w = world(opts, data())
+    for i = 1, 40 do w.addon_files[string.format("MacroForge_S%03d", i)] = slot_source(150) end
+    w.fire("PLAYER_LOGIN")
+    w.env.SlashCmdList.MACROFORGE("ask make a macro")
+    w.advance(5)
+    opts.combat = true
+    w.advance(600)
+    eq(count_loaded(w), 0)
+    truthy(not chat_has(w, "Still no answer"), chat_dump(w))
+    opts.combat = false
+    w.advance(40)
+    truthy(count_loaded(w) >= 2, "polling did not resume")
+end)
+
 test("polling gives up after three minutes and says how to fetch the reply later", function()
     local w = world({}, data())
     for i = 1, 40 do w.addon_files[string.format("MacroForge_S%03d", i)] = slot_source(150) end
@@ -1064,6 +1109,25 @@ test("the probe copes with a client that has no issecurevariable", function()
     local ok, err = pcall(w.env.MacroForge_Probe)
     truthy(ok, tostring(err))
     eq(#w.env.MacroForgeProbe.script.names, 0)  -- unknown whose names these are: record none
+end)
+
+test("parts the game names inside another addon's window are left out of the probe", function()
+    local w = world({}, data())
+    local function frame(name, parent)
+        return { [0] = newproxy(), GetName = function() return name end, GetParent = function() return parent end }
+    end
+    local theirs = frame("EvilConfig", nil)
+    w.env.EvilConfig = theirs
+    w.env.EvilConfigText = frame("EvilConfigText", frame(nil, theirs))
+    w.env.GameWindow = frame("GameWindow", nil)
+    w.env.GameWindowText = frame("GameWindowText", w.env.GameWindow)
+    w.env.BrokenWindow = { [0] = newproxy(), GetParent = function() error("forbidden") end }
+    w.env.issecurevariable = function(name) return name ~= "EvilConfig" end
+    w.env.MacroForge_Probe()
+    local set = {}
+    for _, name in ipairs(w.env.MacroForgeProbe.script.names) do set[name] = true end
+    truthy(not set.EvilConfig and not set.EvilConfigText, "another addon's window must not be recorded")
+    truthy(set.GameWindow and set.GameWindowText and set.BrokenWindow, "the game's own windows are recorded")
 end)
 
 -- ideas and history ---------------------------------------------------------------------------------------

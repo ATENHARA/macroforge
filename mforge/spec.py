@@ -200,6 +200,71 @@ def check_removals(old: dict, new: dict) -> None:
             "refusing to remove macros MacroForge does not manage: " + ", ".join(unmanaged)[:120])
 
 
+def touched_macros(old: dict, new: dict) -> list[str]:
+    """Names of the existing macros that ``new`` edits, removes or simply leaves out.
+
+    One name per macro, so the same name on three characters counts three times.
+    """
+    before, after = _macro_map(old), _macro_map(new)
+    keys = {k for k, state in before.items() if after.get(k) != state}
+    keys |= _remove_set(new) - _remove_set(old)
+    return sorted(name for _scope, name in keys)
+
+
+def settle_removals(old: dict, new: dict) -> None:
+    """Make ``macros`` and ``remove`` of ``new`` agree about what the request changed, in place.
+
+    A macro that the request newly removes leaves ``macros`` (unless it was edited too, which stays
+    a conflict), and a new macro clears an old removal of the same name. Without this, removing a
+    macro or making one again that was removed before would be refused as a contradiction.
+    """
+    before, removed_before = _macro_map(old), _remove_set(old)
+    fresh_removals = _remove_set(new) - removed_before
+    added = {_key(m) for m in new_entries(old, new)}
+    new["macros"] = [m for m in new["macros"] if not (
+        isinstance(m, dict) and _key(m) in fresh_removals and before.get(_key(m)) == _state(m))]
+    if isinstance(new.get("remove"), list):
+        new["remove"] = [r for r in new["remove"] if not (
+            isinstance(r, dict) and _key(r) in added and _key(r) in removed_before)]
+
+
+def rebase_changes(base: dict, new: dict, current: dict) -> dict:
+    """The changes from ``base`` to ``new``, applied to ``current``.
+
+    The AI works on a copy (``base``) for up to minutes. If ``macros.json`` was edited meanwhile,
+    its answer must not undo that. Raises if both sides changed the same macro.
+    """
+    old, mine, theirs = _macro_map(base), _macro_map(current), _macro_map(new)
+    changed = {k for k in old.keys() | theirs.keys() if old.get(k) != theirs.get(k)}
+    clash = sorted(name for scope, name in changed
+                   if mine.get((scope, name)) != old.get((scope, name)))
+    if clash:
+        raise ValidationError("macros.json was changed on the PC while the AI was working, for "
+                              f"the same macro: {', '.join(clash)[:100]}. Please ask again.")
+    updates: dict[tuple[str, str], list[dict]] = {}
+    for macro in new["macros"]:
+        if not isinstance(macro, dict):
+            raise ValidationError("each macro must be an object")
+        if _key(macro) in changed:
+            updates.setdefault(_key(macro), []).append(macro)
+    merged = dict(current)
+    merged["macros"] = []
+    for macro in current["macros"]:
+        if isinstance(macro, dict) and _key(macro) in changed:
+            merged["macros"].extend(updates.pop(_key(macro), []))
+        else:
+            merged["macros"].append(macro)
+    merged["macros"].extend(m for group in updates.values() for m in group)
+    asked, before = _remove_set(new), _remove_set(base)
+    removals = [r for r in current.get("remove", [])
+                if not (isinstance(r, dict) and _key(r) in before - asked)]
+    have = _remove_set({"remove": removals})
+    removals += [r for r in new.get("remove", [])
+                 if isinstance(r, dict) and _key(r) not in before | have]
+    merged["remove"] = removals
+    return merged
+
+
 def describe_changes(changes: dict[str, list[str]]) -> str:
     """One short line for the in-game reply, built from the real diff (not from the model)."""
     parts = []

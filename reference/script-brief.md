@@ -25,6 +25,8 @@ the exact list of refused names. The request message tells you the character, cl
 - **Read information:** `Get*`, `Is*`, `Has*`, `Can*` and `Unit*` functions, `C_Map.Get*`, `GetCVar`, ...
 - **Show it:** `print(...)` (chat window), `UIErrorsFrame:AddMessage(text, r, g, b)` (middle of the
   screen), `PlaySound(id)` (a built-in sound).
+- **In a `C_` namespace** only reading functions (`Get*`, `Is*`, `Has*`, `Can*`, `Find*`, `Does*`), except in the
+  few namespaces your instructions list.
 - **Do ONE thing to the game:** for example `DoEmote("dance")`, `C_PetInfo.PetRename(name)`,
   `SetCVar("Sound_EnableSFX", 0)`, `ReloadUI()`.
 - **Group-only actions:** raid markers (`SetRaidTarget("target", 8)`) only work in a party or raid, and
@@ -39,7 +41,8 @@ the exact list of refused names. The request message tells you the character, cl
 - **No automation.** No timers or delays, no events, no hooks, no frames, no `while` or `repeat`, no
   recursion, no "every N seconds". The script runs once when the macro is pressed, then stops.
 - **Nothing that touches other players or your things:** chat and whispers, mail, trades, guild and group
-  management, items, gold, auctions, quests, spell casting, targeting, movement. (For casting use a normal
+  management, items, gold, bank, auctions, quests, dialog choices, talents, spell casting, targeting,
+  movement. (For casting use a normal
   macro instead.)
 - **No tricks to reach hidden functions:** `_G`, `getfenv`, `loadstring`, computed names such as
   `C_Map[name]`, and so on.

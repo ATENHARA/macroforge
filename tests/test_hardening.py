@@ -327,12 +327,12 @@ class ExportMatchTests(accounts.AccountsCase):
     def test_a_longer_first_name_does_not_pick_up_a_shorter_ones_spellbook(self):
         self.assertEqual(watcher.find_export(self.all, "Testy Mage")["char"], "Testy")
         self.assertEqual(watcher.find_export(self.all, "Testy-Mage")["char"], "Testy")
-        self.assertEqual(watcher.find_export(self.all, "Testyx Mage")["char"], "Other")  # no match
-        self.assertEqual(watcher.find_export(self.all, "Tes")["char"], "Other")
+        self.assertIsNone(watcher.find_export(self.all, "Testyx Mage"))
+        self.assertIsNone(watcher.find_export(self.all, "Tes"))
 
     def test_odd_names_do_not_crash(self):
         for name in ("", "   ", "!!", None, 5):
-            self.assertIn(watcher.find_export(self.all, name)["char"], ("Testy", "Other"))
+            self.assertIsNone(watcher.find_export(self.all, name))
 
 
 if __name__ == "__main__":

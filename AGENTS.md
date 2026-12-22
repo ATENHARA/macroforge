@@ -17,9 +17,11 @@ Do not use `/script`, `/run`, `/dump` or `/console` in macros. The in-game reque
 `watch`) is optional; do not set it up unless asked.
 
 ## When the user asks for a script (a `/run` line of Lua)
-Read `reference/script-brief.md` and `reference/script-examples.md`, write the macro with `"kind": "script"`
-in `macros.json`, and run `build`: `mforge/luacheck.py` applies the rules in `mforge/resources/script_rules.toml`.
-Never work around a refusal; the denied functions are the safety boundary. Scripts are macros, so 255 bytes.
+Read `reference/script-brief.md` and `reference/script-examples.md`, write the macro with `"kind": "script"` in
+`macros.json`, and run `build`: `mforge/luacheck.py` applies the rules in `mforge/resources/script_rules.toml`.
+Never work around a refusal; the denied functions are the safety boundary. In a `C_` namespace only reading
+functions pass, except in the harmless ones listed there as `action_namespaces`; add one only after reviewing
+all its functions. Scripts are macros, so 255 bytes.
 
 ## When the user asks to update MacroForge
 Run `python macroforge.py update --check`; if there is a newer version, ask before running `update` (it replaces the

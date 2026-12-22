@@ -8,6 +8,7 @@ that the addon picks up from a spare slot (or the next ``/mf live``).
 from __future__ import annotations
 
 import csv
+import ctypes
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -25,13 +27,14 @@ from .assets import load_toml
 from .checker import check_spec
 from .errors import MacroForgeError, ValidationError
 from .fsutil import atomic_write_bytes, atomic_write_text, system_exe
-from .install import build_addon, install
-from .savedvars import load_sv
+from .install import build_addon, install, refresh_replies
+from .savedvars import load_sv, read_sv
 from .settings import Settings
 from .shots import (GIVE_UP_SECONDS, STALE_LOOK_LIMIT, ShotScanner, cleanup, read_request,
                     retry_stuck)
 from .spec import (changed_macros, check_removals, describe_changes, diff_specs, load_spec,
-                   new_entries, overflow_to_account, read_spec, resolve_spec)
+                   new_entries, overflow_to_account, read_spec, rebase_changes, resolve_spec,
+                   settle_removals, touched_macros)
 from .validate import (SCOPES, Request, check_blocked, clean_macro, parse_request,
                        sanitize_reply)
 
@@ -41,6 +44,8 @@ HOUR = 3600
 MAX_BACKUPS = 50
 MAX_HANDLED = 1000  # answered request ids remembered (the newest)
 MAX_REPLIES_KEPT = 20
+MAX_REQUEST_AGE = 24 * HOUR  # a saved request older than this is not run any more
+TIME_IDS_FROM = 10**11  # the addon's request ids are the time in 1/100 s; smaller ones are not
 
 
 # -- single-instance lock ---------------------------------------------------------------------
@@ -58,6 +63,40 @@ def pid_running(pid: int) -> bool:
     out = subprocess.run([system_exe("tasklist.exe"), "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                          capture_output=True, text=True, check=False).stdout
     return any(len(row) > 1 and row[1].strip() == str(pid) for row in csv.reader(out.splitlines()))
+
+
+def process_started(pid: int) -> float | None:
+    """When a process of this user started (seconds since 1970), or None if that is unknown."""
+    if sys.platform != "win32":
+        return None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+            return None
+    finally:
+        kernel.CloseHandle(handle)
+    ticks = (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    return ticks / 10**7 - 11_644_473_600  # 100 ns steps since 1601
+
+
+def lock_is_live(path: Path, pid: int) -> bool:
+    """True if ``pid`` runs and may be the watcher that wrote the pid file at ``path``.
+
+    Windows reuses process ids, so after a restart the number in an old file can belong to any
+    other program. A process that started after the file was written did not write it.
+    """
+    if not pid_running(pid):
+        return False
+    started, written = process_started(pid), _mtime(path)
+    return started is None or written is None or started <= written + 5
 
 
 class WatcherLock:
@@ -80,7 +119,8 @@ class WatcherLock:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 holder = self._holder()
-                if holder is not None and holder != os.getpid() and pid_running(holder):
+                if holder is not None and holder != os.getpid() \
+                        and lock_is_live(self.path, holder):
                     raise MacroForgeError(f"a watcher is already running (pid {holder})") from None
                 self.path.unlink(missing_ok=True)  # stale: the holder is gone
                 continue
@@ -175,6 +215,42 @@ def backup_spec(settings: Settings) -> Path:
     return dest
 
 
+def _content(path: Path) -> tuple | None:
+    """The macros and removals in a ``macros.json`` file, or None if it cannot be read."""
+    try:
+        spec = read_spec(path)
+    except (MacroForgeError, OSError):
+        return None
+    return spec["macros"], spec.get("remove", [])
+
+
+def rollback(settings: Settings) -> tuple[Path, Path]:
+    """Restore the newest backup that differs from ``macros.json``.
+
+    There is a backup for every request, also for questions that changed nothing, so the newest one
+    is often identical. Backups newer than the current content are skipped, so running it again
+    goes one step further back. Returns the backup used and the copy of the replaced file.
+    """
+    folder = settings.data / "backups"
+    backups = sorted(folder.glob("macros-*.json"), reverse=True) if folder.exists() else []
+    if not backups:
+        raise ValidationError("no backups yet")
+    contents = [_content(path) for path in backups]
+    current = _content(settings.spec)
+    start = contents.index(current) if current is not None and current in contents else 0
+    for path, content in list(zip(backups, contents))[start:]:
+        if content is None or content == current:
+            continue
+        kept = folder / f"undone-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        if settings.spec.exists():
+            atomic_write_bytes(kept, settings.spec.read_bytes())
+        atomic_write_bytes(settings.spec, path.read_bytes())
+        for old in sorted(folder.glob("undone-*.json"))[:-MAX_BACKUPS]:
+            old.unlink(missing_ok=True)
+        return path, kept
+    raise ValidationError("nothing older to go back to")
+
+
 def remember_class(settings: Settings, req: Request) -> None:
     """Record the requester's class in ``macros.json`` so ``check`` can verify spell names."""
     spec = read_spec(settings.spec)
@@ -195,8 +271,9 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
 
     Returns the parsed spec, the number of soft warnings (unknown spell names, unusable icons) and a
     one-line description of what changed that is computed here, not taken from the model's reply.
-    ``text`` is the player's request: removing or editing ``confirm_changes_at`` or more macros at
-    once needs the word CONFIRM in it, so one loose sentence cannot wipe out a macro collection.
+    ``text`` is the player's request: removing, editing or leaving out ``confirm_changes_at`` or
+    more macros at once needs the word CONFIRM in it, so one loose sentence cannot wipe out a macro
+    collection.
     The spec comes back with any unusable icon replaced by the default one, and with every NEW macro
     saved where the player chose (``scope`` ``char`` for ``char``'s own macros, ``account`` for all
     characters; empty leaves it as the model wrote it). Existing macros stay where they are. A new
@@ -215,8 +292,10 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
             entry.pop("char", None)
         else:
             entry["char"] = char
+    settle_removals(current, candidate)
     moved = overflow_to_account(candidate, fresh, settings.max_char_macros,
                                 settings.max_account_macros)
+    settle_removals(current, candidate)  # a moved macro may have been removed account-wide before
     check_removals(current, candidate)
     for entry in changed_macros(current, candidate):  # a request may only make what it asked for
         is_script = entry.get("kind") == "script"
@@ -239,7 +318,7 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
     if hard:
         raise ValidationError("; ".join(hard)[:250])
     changes = diff_specs(current, candidate)
-    touched = sorted(set(changes["removals"]) | set(changes["edited"]))
+    touched = touched_macros(current, candidate)  # macros the answer merely left out count too
     if len(touched) >= settings.confirm_changes_at and not _confirmed(text):
         raise ValidationError(
             f"That would remove or change {len(touched)} of your macros "
@@ -249,6 +328,60 @@ def _evaluate(settings: Settings, candidate_text: str, mode: str = "macro", text
     if moved:
         summary += f"; character macros full, saved account-wide: {', '.join(moved)[:80]}"
     return candidate, len(findings) + len(icon_notes), summary
+
+
+def _rebased(base: dict, spec_text: str, current: dict) -> str:
+    """The AI's ``macros.json`` with edits made on the PC while it was working put back in."""
+    if current == base:
+        return spec_text
+    try:
+        candidate = json.loads(spec_text)
+    except (ValueError, RecursionError):
+        return spec_text  # ``_evaluate`` rejects it with a clear message
+    if not isinstance(candidate, dict) or not isinstance(candidate.get("macros"), list) \
+            or not isinstance(candidate.get("remove", []), list):
+        return spec_text
+    return json.dumps(rebase_changes(base, candidate, current), indent=2)
+
+
+def accept_answer(settings: Settings, req: Request, base: dict,
+                  spec_text: str) -> tuple[bool, int, str]:
+    """Check the AI's answer to ``req`` and save it. Returns (changed, warnings, summary).
+
+    ``base`` is what ``macros.json`` held when the AI started. If the file is edited while the
+    answer is being checked, the check runs again on the new content.
+    """
+    for _attempt in range(3):
+        current = read_spec(settings.spec)
+        text = _rebased(base, spec_text, current)
+        candidate, warnings, summary = _evaluate(settings, text, req.mode, req.text, req.scope,
+                                                 req.char)
+        if candidate == current:
+            return False, warnings, summary
+        if read_spec(settings.spec) == current:
+            unchanged = candidate == json.loads(text)  # keep the AI's own formatting
+            atomic_write_text(settings.spec, text if unchanged
+                              else json.dumps(candidate, indent=2))
+            return True, warnings, summary
+    raise ValidationError("macros.json keeps changing on the PC; please ask again")
+
+
+def _ship(settings: Settings, replies: list[dict]) -> str:
+    """Build and install the macros and ``replies``. Returns what went wrong, or an empty text.
+
+    If the macros cannot be built, the replies still go out with the macros of the last build.
+    """
+    try:
+        try:
+            build_addon(settings, load_spec(settings), replies)
+        except MacroForgeError as exc:
+            refresh_replies(settings, replies)
+            install(settings)
+            return str(exc)
+        install(settings)
+    except (MacroForgeError, OSError) as exc:
+        return str(exc)
+    return ""
 
 
 ACK_TEXT = "Got your request, working on it..."
@@ -261,10 +394,12 @@ def publish_ack(settings: Settings, req_id: int) -> None:
                     "pending": True})
     try:
         atomic_write_text(settings.data / "replies.json", json.dumps(replies, indent=1))
-        build_addon(settings, load_spec(settings), replies)
-        install(settings)
-    except (MacroForgeError, OSError) as exc:
-        log.warning("could not send the acknowledgement: %s", exc)
+    except OSError as exc:
+        log.warning("could not save the acknowledgement: %s", exc)
+        return
+    problem = _ship(settings, replies)
+    if problem:
+        log.warning("problem while sending the acknowledgement: %s", problem)
 
 
 def publish(settings: Settings, req_id: int, reply: str) -> str:
@@ -275,11 +410,9 @@ def publish(settings: Settings, req_id: int, reply: str) -> str:
     del replies[:-MAX_REPLIES_KEPT]
     path = settings.data / "replies.json"
     atomic_write_text(path, json.dumps(replies, indent=1))
-    try:
-        build_addon(settings, load_spec(settings), replies)
-        install(settings)
-    except (MacroForgeError, OSError) as exc:
-        entry["text"] = sanitize_reply(f"{reply} [build failed: {str(exc)[:120]}]")
+    problem = _ship(settings, replies)
+    if problem:
+        entry["text"] = sanitize_reply(f"{reply} [build failed: {problem[:120]}]")
         atomic_write_text(path, json.dumps(replies, indent=1))
     return entry["text"]
 
@@ -325,16 +458,11 @@ def handle_request(settings: Settings, raw: object, export: dict | None, state: 
         try:
             remember_class(settings, req)
             backup_name = backup_spec(settings).name
+            base = read_spec(settings.spec)
             result = (runner or default_runner(settings))(settings, req, export)
             usage = result.usage
             reply = agent_mod.extract_reply(result.text)
-            candidate, warnings, summary = _evaluate(settings, result.spec_text, req.mode,
-                                                     req.text, req.scope, req.char)
-            if candidate != read_spec(settings.spec):
-                unchanged = candidate == json.loads(result.spec_text)  # no icon was replaced
-                atomic_write_text(settings.spec, result.spec_text if unchanged
-                                  else json.dumps(candidate, indent=2))
-                changed = True
+            changed, warnings, summary = accept_answer(settings, req, base, result.spec_text)
             reply = f"[{summary}] {reply}"
             if warnings:
                 reply += f" (check: {warnings} warning(s), see PC console)"
@@ -365,25 +493,32 @@ def _name_parts(name: object) -> list[str]:
     return re.findall(r"[a-z0-9]+", str(name).lower())
 
 
-def find_export(settings: Settings, char: str = "") -> dict | None:
+def export_is_for(data: object, char: str) -> bool:
+    """Does this export name the character? (The game may leave the surname out.)"""
+    if not isinstance(data, dict):
+        return False
+    wanted, first = _name_parts(char), _name_parts(data.get("char", ""))
+    return bool(wanted and first and wanted[:len(first)] == first)
+
+
+def find_export(settings: Settings, char: str) -> dict | None:
     """The exported spellbook of this character, searching every account's saved data.
 
-    Falls back to the most recently used account's export when no export names the character.
+    None if no export names the character: another character's spells would mislead the AI.
     """
-    exports = []
     for path in settings.saved_vars_files:
         try:
             data = load_sv(path, "MacroForgeExport")
         except (ValidationError, OSError):
             continue
-        if isinstance(data, dict):
-            exports.append(data)
-    wanted = _name_parts(char)
-    for data in exports:
-        first = _name_parts(data.get("char", ""))
-        if wanted and first and wanted[:len(first)] == first:
+        if export_is_for(data, char):
             return data
-    return exports[0] if exports else None
+    return None
+
+
+def _too_old(req_id: int, now: float) -> bool:
+    """Was this request made more than ``MAX_REQUEST_AGE`` ago? (Its id is the time.)"""
+    return req_id >= TIME_IDS_FROM and now - req_id / 100 > MAX_REQUEST_AGE
 
 
 def process_new_requests(settings: Settings, state: WatchState,
@@ -391,13 +526,14 @@ def process_new_requests(settings: Settings, state: WatchState,
                          now: Callable[[], float] = time.time) -> int:
     """Handle every unanswered request in the saved variables of every account. Returns how many."""
     handled = 0
+    expired: list[int] = []
     for path in settings.saved_vars_files:
         try:
-            requests = load_sv(path, "MacroForgeRequests")
-            export = load_sv(path, "MacroForgeExport")
+            saved = read_sv(path)
         except (ValidationError, OSError) as exc:
             log.warning("cannot read saved variables: %s", exc)
             continue
+        requests, export = saved.get("MacroForgeRequests"), saved.get("MacroForgeExport")
         if isinstance(requests, dict):
             requests = list(requests.values())
         if not isinstance(requests, list):
@@ -406,8 +542,15 @@ def process_new_requests(settings: Settings, state: WatchState,
             req_id = raw.get("id") if isinstance(raw, dict) else None
             if not isinstance(req_id, int) or isinstance(req_id, bool) or req_id in state.handled:
                 continue
+            if _too_old(req_id, now()):
+                log.info("request %s is more than a day old; not run", req_id)
+                expired.append(req_id)
+                state.handled.add(req_id)
+                continue
             try:
-                export_data = export if isinstance(export, dict) else None
+                char = raw.get("char")
+                export_data = export if export_is_for(export, char) \
+                    else find_export(settings, char)
                 handle_request(settings, raw, export_data, state, runner, now)
                 handled += 1
             except Exception:  # the watcher must survive anything a single request does
@@ -415,6 +558,10 @@ def process_new_requests(settings: Settings, state: WatchState,
             finally:
                 state.handled.add(req_id)
                 state.save()
+    if expired:  # one answer (for the newest) is enough: the game then stops waiting for all
+        state.save()
+        publish(settings, max(expired), "That request was more than a day old, so it was not "
+                                        "run. Ask again if you still want it.")
     return handled
 
 

@@ -34,7 +34,7 @@ Folders that are links (symlinks or junctions) are refused for the AddOns folder
 | `config.json` | you | typed and validated; unknown keys reported; `claude_path` must be an existing file and **is executed** |
 | saved variables (`MacroForge.lua`) | the game, in a user-writable folder | hardened parser: size, depth and number-length caps, only `ValidationError` on bad input, fuzz-tested. Anything else that goes wrong is logged and the watcher keeps running |
 | request screenshots | the game's `Screenshots` folder (user-writable) | only `.tga` files from the last 10 minutes; picture size capped (40 million pixels); accepted only if a strip with the right header, length and checksum is found. The decoded fields then get the same validation as any request. Handled request pictures (and old unanswered ones, never answered) are deleted and nothing else in the folder; a locked file is retried, then reported, never fatal |
-| requests | whatever `/mf ask` drew or saved | `id`, `level`, `char` and `class` validated (class from a fixed list, so it can never become a path); text capped and stripped of control characters; a bad request is answered or ignored, never fatal |
+| requests | whatever `/mf ask` drew or saved | `id`, `level`, `char` and `class` validated (class from a fixed list, so it can never become a path); text capped and stripped of control characters; a saved request more than a day old is answered but not run; only an exported spell list that names the requesting character is used; a bad request is answered or ignored, never fatal |
 | agent output | the Claude CLI or the chat model | untrusted: parsed as JSON and validated like `macros.json`. Agent-written macros may only use a **fixed allowlist** (the wiki's command list plus a few aliases, minus the blocked commands, and only real conditionals); a client probe can narrow the list, never widen it. New `remove` entries must name macros already in `macros.json`. The reply sent to the game starts with a change summary **computed from the real diff**, followed by the model's text reduced to ASCII with `\|` removed |
 | downloads | the network | https only, host allowlist (also for redirects), size caps, content checks (CSV header), `.part` file renamed only on success |
 | data and slot files read by the addon | `install` | validated again in Lua: types, lengths, numeric ids; one bad entry cannot stop the others; text shown in chat has `\|` doubled |
@@ -47,12 +47,14 @@ For each request the watcher runs `claude -p` with:
   session, a per-request spend cap and a time limit (the whole process tree is killed on timeout);
 - a fresh folder holding only copies of `macros.json`, `agent-brief.md`, the class spell table, the pet
   table and the icon list (script requests: the script brief, the examples, the icon list and, if the
-  probe ran, the game's function names); the real project is never visible to it;
+  probe ran, the game's function names), plus the rules text as `system-prompt.md` when the CLI is the npm
+  `claude.cmd`, which cannot take it as an argument; the real project is never visible to it;
 - an allowlisted environment (`ENV_ALLOW` in `mforge/agent.py`): system and profile folders, proxy
   settings and an explicit `ANTHROPIC_API_KEY`. Other tokens in your environment are not passed on.
 
-The result is accepted only if it validates; then `macros.json` is replaced atomically after a backup.
-There is a single-instance lock, a persisted hourly rate limit and an audit log (`data/watch.log`).
+The result is accepted only if it validates; then `macros.json` is replaced atomically after a backup. There is
+a single-instance lock (a leftover one from before a restart is recognized and replaced), a persisted hourly
+rate limit and an audit log (`data/watch.log`).
 
 **Verified:** `tests/test_live.py` (opt-in) runs the real CLI with a neutral prompt that asks it to read a
 file outside the workspace and edit another one. The CLI refused ("outside ... `--restricted` confines the
@@ -79,10 +81,16 @@ files go to `data/backups/`; if a file cannot be replaced, everything moved so f
 not signed: it is as trustworthy as the GitHub repository it comes from.
 
 ### Bulk changes
-A request that would remove or edit `confirm_changes_at` (default 3) or more macros at once is refused unless
-the player's own request contains the word CONFIRM. The text comes from the player, not the model, so the model
-cannot confirm for them. `rollback` restores `macros.json`, but cannot bring back macros already deleted in
-game.
+A request whose answer would remove, edit or simply leave out `confirm_changes_at` (default 3) or more macros at
+once is refused unless the player's own request contains the word CONFIRM. The text comes from the player, not
+the model, so the model cannot confirm for them.
+
+If `macros.json` is edited on the PC while the AI is working, only the AI's own changes are applied to the newer
+file, and the request is refused if both changed the same macro.
+
+`rollback` restores the newest backup that differs from the current `macros.json` and keeps the replaced version
+as `data/backups/undone-*.json`; running it again goes one change further back. It cannot bring back macros
+already deleted in game.
 
 ### Ideas and history in the window
 The macro ideas and script examples are fixed text shipped with MacroForge, not AI output. They are checked at build
@@ -101,15 +109,19 @@ The checker parses the Lua (the same grammar as the game's Lua 5.1, with parity 
 and refuses, with a reason shown to the player:
 - dynamic access (`_G`, `loadstring`, `getfenv`, `pcall`, `getglobal`, computed names like
   `["Send".."Chat"]`), `os`, `io`, `debug` and the like, so a denied function cannot be reached indirectly;
-- the game's command dispatchers (`SlashCmdList`, `RunMacroText`, ...) and families of functions: chat and
-  social, mail, trade, auction, guild and party administration, item and gold actions, casting and
-  targeting, accepting or confirming prompts, movement, logout and session, and changing macros, bindings
-  or addons; a list of settings (CVars) that `SetCVar` may not touch;
+- the game's command dispatchers (`SlashCmdList`, `RunMacroText`, ...) and families of functions:
+  chat and social, reports, mail, trade, auction, guild and party administration, item, bank and
+  gold actions, talents, abandoning a pet, duels, casting and targeting, accepting or confirming
+  prompts, movement, logout and session, and changing macros, bindings or addons; a list of settings
+  (CVars) that `SetCVar` may not touch, including the one behind the game's own custom-script
+  warning;
 - **calls that cannot be traced to a name**: only a named function can be called, never the result of
   another call or an expression. A function stored in a variable can only be called if it was written in
   the script, and the only methods allowed on any object (including locals and call results) are reading
-  ones (`Get...`, `Is...`, `Has...`), `AddMessage` and string methods. Through a game table (other than a
-  `C_` namespace) only reading functions can be called. Functions are declared with `local function`, never
+  ones (`Get...`, `Is...`, `Has...`), `AddMessage` and string methods. Through a game table only reading
+  functions can be called; that includes the `C_` namespaces, except a short list of harmless ones
+  (`action_namespaces` in `script_rules.toml`), so what a game update adds is read-only until it is reviewed.
+  Functions are declared with `local function`, never
   stored in tables, and cannot call each other or themselves;
 - timers, frames, hooks and events, `while`/`repeat`/`goto`, and global variables that do not start with
   `MF_`;
@@ -121,7 +133,9 @@ and refuses, with a reason shown to the player:
 - more than `script_max_actions` (default 1) state-changing calls, or one inside a loop or function.
 
 Everything else the client exposes is allowed. With probe data (`/mf probe`, then `report`) a function that
-does not exist in this game is also refused; only names Blizzard defined are recorded (never other addons').
+does not exist in this game is also refused. Only names the game reports as its own are recorded, minus parts
+that sit inside another addon's window. A few of another addon's names can still get in; that only affects this
+check.
 The addon compiles each script with `loadstring` before installing it (it is never run by MacroForge).
 
 This is a static check, not a sandbox: it makes the harmful scripts the AI could plausibly write hard to
@@ -143,7 +157,8 @@ warning.
 ### Other AIs (OpenAI-style endpoints)
 With `agent_backend: openai` the watcher sends one HTTPS request to the address in `llm_base_url` instead of
 running the CLI. The model has **no tools at all**: it can only return text, which is parsed as a change-set,
-merged into `macros.json` and then validated exactly like agent output above (one repair retry at most).
+merged into `macros.json` and then validated exactly like agent output above. It is asked again only to repair a
+rejected answer (`llm_retries`, default 1) or when the server refuses a setting, such as the token limit's name.
 - **What is sent:** your request, the character's name, class, level, known spells and pet, your macros for
   that character and the account-wide ones, and the rules text. A cloud provider receives this under your
   account; a model on this PC (Ollama, LM Studio) keeps it on the PC.

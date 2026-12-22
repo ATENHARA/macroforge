@@ -61,6 +61,7 @@ class Rules:
     query_member: re.Pattern
     constant: re.Pattern
     denied_namespaces: frozenset[str]
+    action_namespaces: frozenset[str]
     denied: tuple[tuple[re.Pattern, str], ...]
     denied_cvars: tuple[re.Pattern, ...]
 
@@ -83,6 +84,7 @@ def load_rules() -> Rules:
         query_name=re.compile(free["query_name"]), query_member=re.compile(free["query_member"]),
         constant=re.compile(free["constant"]),
         denied_namespaces=frozenset(data["denied_namespaces"]),
+        action_namespaces=frozenset(data["action_namespaces"]),
         denied=tuple((re.compile(d["pattern"]), d["reason"]) for d in data["denied"]),
         denied_cvars=tuple(re.compile(p, re.I) for p in data["denied_cvars"]))
 
@@ -439,6 +441,9 @@ class _Checker:
         if kind == "action" and path and not base.startswith("C_"):
             raise refuse(f"{'.'.join([base, *path])}() is not allowed: only reading functions "
                          "(Get..., Is..., Has...) can be called through a game table")
+        if kind == "action" and path and base not in self.rules.action_namespaces:
+            raise refuse(f"{'.'.join([base, *path])}() is not allowed: in {base} only reading "
+                         "functions (Get..., Is..., Has...) can be called")
         if base == "SetCVar" and not path:
             self.check_setcvar(node)
         if kind == "action":
@@ -697,7 +702,8 @@ def rules_summary(rules: Rules | None = None, max_actions: int | None = None) ->
         "name; they cannot be stored in tables, passed around or call each other. A game function "
         "may be stored in a local (local f = format) if it only reads or prints.",
         "- Through a game table only reading functions (Get..., Is..., Has...) can be called, "
-        "except in C_ namespaces; the only methods allowed on any object are reading ones "
+        "except in " + ", ".join(sorted(rules.action_namespaces)) + "; the only methods allowed "
+        "on any object are reading ones "
         "(Get..., Is..., Has...), AddMessage and string methods.",
         "- Inside a loop: no gsub, and a string may only be extended with something the loop does "
         "not change.",

@@ -199,6 +199,7 @@ def merge_change(current: dict, change: dict) -> str:
         clean = {k: entry[k] for k in ("name", "char", "icon", "body", "kind") if k in entry}
         for index, existing in enumerate(macros):
             if isinstance(existing, dict) and _key(existing) == _key(clean):
+                clean["name"] = existing["name"]  # the game's names are case-sensitive
                 macros[index] = clean
                 break
         else:
@@ -208,6 +209,9 @@ def merge_change(current: dict, change: dict) -> str:
         if not isinstance(entry.get("name"), str):
             raise ValidationError('every "remove" entry needs a text name')
         clean = {k: entry[k] for k in ("name", "char") if k in entry}
+        for existing in macros:
+            if isinstance(existing, dict) and _key(existing) == _key(clean):
+                clean["name"] = existing["name"]
         if not any(isinstance(r, dict) and _key(r) == _key(clean) for r in removals):
             removals.append(clean)
     return json.dumps(spec, indent=2) + "\n"
@@ -282,27 +286,58 @@ def post_chat(settings: Settings, payload: dict, key: str) -> dict:
     return parsed
 
 
+def _adapt(payload: dict, detail: str) -> bool:
+    """Change the setting a server complained about; False if there is nothing left to change.
+
+    Services differ: OpenAI's reasoning models want ``max_completion_tokens`` and no temperature,
+    others only know ``max_tokens``, and some have no JSON mode.
+    """
+    text = detail.lower()
+    if "max_tokens" in payload and "max_completion_tokens" in text:
+        payload["max_completion_tokens"] = payload.pop("max_tokens")
+    elif "max_completion_tokens" in payload and "max_completion_tokens" in text:
+        payload["max_tokens"] = payload.pop("max_completion_tokens")
+    elif "temperature" in payload and "temperature" in text:
+        del payload["temperature"]
+    elif "response_format" in payload and ("response_format" in text or "json" in text):
+        del payload["response_format"]
+    else:
+        return False
+    return True
+
+
+def _post_adapting(settings: Settings, payload: dict, key: str, post: Callable) -> dict:
+    """``post``, trying again with adapted settings when the server rejects one (HTTP 400)."""
+    for _attempt in range(3):
+        try:
+            return post(settings, payload, key)
+        except ChatHttpError as exc:
+            if exc.code != 400 or not _adapt(payload, exc.detail):
+                raise
+    return post(settings, payload, key)
+
+
 def chat_once(settings: Settings, messages: list[dict], key: str,
               post: Callable = post_chat, json_mode: bool | None = None) -> tuple[str, dict]:
-    """One request; returns the answer text and the response (for usage). Retries without
-    ``response_format`` once if the server rejects it."""
+    """One request; returns the answer text and the response (for usage). A setting the server
+    does not support is changed or left out."""
     use_json = settings.llm_json_mode if json_mode is None else json_mode
+    host = (urlparse(settings.llm_base_url).hostname or "").lower()
+    limit = "max_completion_tokens" if host == "api.openai.com" else "max_tokens"
     payload = {"model": settings.agent_model, "messages": messages, "temperature": 0.2,
-               "max_tokens": settings.llm_max_tokens}
+               limit: settings.llm_max_tokens}
     if use_json:
         payload["response_format"] = {"type": "json_object"}
+    response = _post_adapting(settings, payload, key, post)
     try:
-        response = post(settings, payload, key)
-    except ChatHttpError as exc:
-        if use_json and exc.code == 400 and ("response_format" in exc.detail
-                                              or "json" in exc.detail.lower()):
-            return chat_once(settings, messages, key, post, json_mode=False)
-        raise
-    try:
-        content = response["choices"][0]["message"]["content"]
+        choice = response["choices"][0]
+        content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
         raise AgentError("the AI service answered in an unexpected format") from None
     if not isinstance(content, str) or not content.strip():
+        if choice.get("finish_reason") == "length":
+            raise AgentError("the AI used up its answer limit before answering; raise "
+                             "llm_max_tokens in config.json")
         raise AgentError("the AI service returned an empty answer")
     return content, response
 

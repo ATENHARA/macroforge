@@ -133,12 +133,10 @@ def read_tga(path: Path) -> Image:
         raw = _unpack_rle(data, offset, width * height, channels)
     if len(raw) < total:
         raise ValidationError("TGA pixel data is truncated")
-    rows = []
-    for y in range(height):
-        row = bytearray(raw[y * width * channels:(y + 1) * width * channels])
-        for i in range(0, len(row), channels):  # stored as B, G, R(, A): swap to R, G, B
-            row[i], row[i + 2] = row[i + 2], row[i]
-        rows.append(bytes(row))
+    pixels = bytearray(raw[:total])  # stored as B, G, R(, A): swap to R, G, B
+    pixels[0::channels], pixels[2::channels] = pixels[2::channels], pixels[0::channels]
+    stride = width * channels
+    rows = [bytes(pixels[start:start + stride]) for start in range(0, total, stride)]
     if not descriptor & 0x20:  # bottom-left origin: the first stored row is the bottom one
         rows.reverse()
     return Image(width, height, channels, tuple(rows))

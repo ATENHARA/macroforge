@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 from collections import Counter
 from pathlib import Path
+from typing import Callable
 
 from .errors import ValidationError
 
@@ -43,31 +44,33 @@ def load_spells(data_dir: Path) -> dict[str, tuple[int, list[int]]]:
             for name, ids in by_name.items()}
 
 
-def class_spells(data_dir: Path, class_name: str) -> list[dict]:
+def class_spells(data_dir: Path, class_name: str,
+                 read: Callable[[Path, str], list[dict]] = read_csv) -> list[dict]:
     """All trainable spells of a class as ``{level, name, rank, id, icon, line}`` rows.
 
     Joins ChrClasses -> SkillRaceClassInfo/SkillLine (category 7 = class lines) -> SkillLineAbility
     -> SpellName/Spell/SpellLevels/SpellMisc. Talents live in other tables and are not included.
+    ``read`` loads a table (pass a caching version when asking for several classes in a row).
     """
-    classes = {r["Filename"].lower(): _int(r, "ID") for r in read_csv(data_dir, "ChrClasses")}
+    classes = {r["Filename"].lower(): _int(r, "ID") for r in read(data_dir, "ChrClasses")}
     class_id = classes.get(class_name.lower())
     if not class_id:
         raise ValidationError(f"unknown class {class_name!r}; one of {sorted(classes)}")
     mask = 1 << (class_id - 1)
     lines = {_int(r, "ID"): r["DisplayName_lang"]
-             for r in read_csv(data_dir, "SkillLine") if r["CategoryID"] == "7"}
+             for r in read(data_dir, "SkillLine") if r["CategoryID"] == "7"}
     # only lines restricted to exactly this class (shared lines like Mounts have an all-class mask)
-    mine = {_int(r, "SkillID") for r in read_csv(data_dir, "SkillRaceClassInfo")
+    mine = {_int(r, "SkillID") for r in read(data_dir, "SkillRaceClassInfo")
             if _int(r, "SkillID") in lines and _int(r, "ClassMask") == mask}
-    names = {_int(r, "ID"): r["Name_lang"] for r in read_csv(data_dir, "SpellName")}
-    ranks = {_int(r, "ID"): r["NameSubtext_lang"] for r in read_csv(data_dir, "Spell")}
+    names = {_int(r, "ID"): r["Name_lang"] for r in read(data_dir, "SpellName")}
+    ranks = {_int(r, "ID"): r["NameSubtext_lang"] for r in read(data_dir, "Spell")}
     levels = {_int(r, "SpellID"): max(_int(r, "BaseLevel"), _int(r, "SpellLevel"))
-              for r in read_csv(data_dir, "SpellLevels") if r["DifficultyID"] == "0"}
+              for r in read(data_dir, "SpellLevels") if r["DifficultyID"] == "0"}
     icons = {_int(r, "SpellID"): _int(r, "SpellIconFileDataID")
-             for r in read_csv(data_dir, "SpellMisc")}
+             for r in read(data_dir, "SpellMisc")}
     out: list[dict] = []
     seen: set[int] = set()
-    for row in read_csv(data_dir, "SkillLineAbility"):
+    for row in read(data_dir, "SkillLineAbility"):
         line, spell, class_mask = _int(row, "SkillLine"), _int(row, "Spell"), _int(row, "ClassMask")
         if line not in mine or (class_mask and not class_mask & mask) or spell in seen \
                 or spell not in names:

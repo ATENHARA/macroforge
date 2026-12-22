@@ -224,12 +224,17 @@ def parse_sv(text: str) -> dict:
     return LuaParser(text).statements()
 
 
+def read_sv(path: Path) -> dict:
+    """Every variable in the saved-variables file at ``path`` (empty if there is no file)."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    return parse_sv(path.read_text(encoding="utf-8", errors="replace"))
+
+
 def load_sv(path: Path, variable: str):
     """Value of ``variable`` in the saved-variables file at ``path``.
 
     Returns None if the file or the variable does not exist.
     """
-    path = Path(path)
-    if not path.exists():
-        return None
-    return parse_sv(path.read_text(encoding="utf-8", errors="replace")).get(variable)
+    return read_sv(path).get(variable)

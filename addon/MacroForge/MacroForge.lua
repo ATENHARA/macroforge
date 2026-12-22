@@ -458,7 +458,10 @@ end
 -- watcher reads the picture from the Screenshots folder. Then poll: every few seconds load a spare
 -- slot and, once it carries the reply to this request, apply the macros and play a sound.
 -- Only your own typed text is sent (500 characters at most).
+-- The PC allows the AI 5 minutes, so once it has the request (or is busy with an earlier one) wait
+-- longer, checking less often after the first minute (every check uses up a slot).
 local FIRST_CHECK, CHECK_EVERY, GIVE_UP = 12, 10, 180
+local SLOW_AFTER, SLOW_EVERY, GIVE_UP_BUSY = 60, 20, 420
 local pollId = 0  -- the request being waited for; a newer request replaces an older poll
 local pollWord = "macro"  -- what the pending request asked for: "macro" or "script"
 
@@ -499,14 +502,19 @@ end
 local function pollForReply(id, waited, told)
     if id ~= pollId then return end  -- replaced by a newer request
     told = told or {}
-    if waited >= GIVE_UP then
-        note("Still no answer. Check that the MacroForge watcher is running on your PC; /mf live fetches the reply later.")
+    if waited >= ((told.working or told.queued) and GIVE_UP_BUSY or GIVE_UP) then
+        if told.working then
+            note("Your PC has the request but has not finished. /mf live fetches the reply later.")
+        else
+            note("Still no answer. Check that the MacroForge watcher is running on your PC; /mf live fetches the reply later.")
+        end
         return
     end
-    local delay = (waited == 0) and FIRST_CHECK or CHECK_EVERY
+    local delay = (waited == 0) and FIRST_CHECK or (waited >= SLOW_AFTER) and SLOW_EVERY or CHECK_EVERY
     C_Timer.After(delay, function()
         if id ~= pollId then return end
-        if InCombatLockdown() then return pollForReply(id, waited + delay, told) end
+        -- nothing can be applied in combat, so a long fight does not count as waiting
+        if InCombatLockdown() then return pollForReply(id, waited, told) end
         local data, why = loadNextSlot()
         if not data then
             note(why .. " - /mf live once the reply is ready")
@@ -529,6 +537,7 @@ local function pollForReply(id, waited, told)
         elseif not state and not told.silent then
             told.silent = true
             if pendingRequests() > 1 then  -- the PC answers one request at a time
+                told.queued = true
                 note("Your PC is still busy with an earlier request; this one is next. I'll keep checking.")
             else
                 note("Your PC has not picked up the request yet. Is the MacroForge watcher running? I'll keep checking.")

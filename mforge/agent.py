@@ -173,7 +173,9 @@ def build_prompt(req: Request, export: dict | None) -> str:
                  'Save to: this character: new entries get "char": "' + req.char + '".')
     if pet:
         lines.append(f"Current pet: family {pet.get('family')}, abilities {pet.get('actions')}.")
-    lines.append("Known spells: " + ", ".join(spells) if spells else "Known spells: unavailable.")
+    lines.append("Known spells: " + ", ".join(spells) if spells else
+                 "Known spells: unavailable (not saved by the game yet); use the class's spells "
+                 "for this level.")
     return "\n".join(lines) + f"\n\nPlayer request:\n{req.text}\n"
 
 
@@ -199,12 +201,26 @@ def system_prompt(settings: Settings, mode: str = "macro") -> str:
     return Template(read_text("prompt.md")).safe_substitute(blocked=blocked)
 
 
+PROMPT_FILE = "system-prompt.md"
+
+
+def is_batch(claude: str) -> bool:
+    """Is this the npm launcher (a ``.cmd`` script)? Those cut an argument at a line break."""
+    return Path(claude).suffix.lower() in (".cmd", ".bat")
+
+
 def build_command(settings: Settings, claude: str, mode: str = "macro") -> list[str]:
-    """Command line for one headless run (the prompt itself goes on stdin)."""
+    """Command line for one headless run (the prompt itself goes on stdin).
+
+    The rules span many lines, which a ``.cmd`` launcher cannot pass on (it would also lose every
+    argument after them), so for one they are read from ``PROMPT_FILE`` in the workspace.
+    """
+    rules = ["--append-system-prompt-file", PROMPT_FILE] if is_batch(claude) else \
+        ["--append-system-prompt", system_prompt(settings, mode)]
     cmd = [claude, "-p", "--output-format", "json", "--restricted",
            "--tools", "Read,Glob,Grep,Edit", "--permission-mode", "acceptEdits",
            "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
-           "--append-system-prompt", system_prompt(settings, mode)]
+           *rules]
     if settings.agent_model:
         cmd += ["--model", settings.agent_model]
     if settings.agent_max_budget_usd:
@@ -268,7 +284,10 @@ def run_agent(settings: Settings, req: Request, export: dict | None,
     """
     workspace = prepare_workspace(settings, req)
     try:
-        cmd = build_command(settings, find_claude(settings), req.mode)
+        claude = find_claude(settings)
+        if is_batch(claude):
+            atomic_write_text(workspace / PROMPT_FILE, system_prompt(settings, req.mode))
+        cmd = build_command(settings, claude, req.mode)
         returncode, out, err = runner(cmd, build_prompt(req, export), workspace, agent_env(),
                                       settings.agent_timeout_seconds)
         if len(out) > MAX_OUTPUT_BYTES:

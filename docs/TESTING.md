@@ -2,7 +2,7 @@
 
 ## Automated (no game, no network, no real Claude)
 ```
-python -m unittest discover -s tests          # everything: about 570 tests, about two and a half minutes
+python -m unittest discover -s tests          # everything: about 700 tests, about two and a half minutes
 python -m unittest tests.test_validate -v     # one module
 ```
 Only the standard library is used (the Lua tests also need LuaJIT, below).
@@ -23,6 +23,7 @@ Only the standard library is used (the Lua tests also need LuaJIT, below).
 | `test_llm` | the OpenAI-style backend against a fake chat server on this PC: prompt contents, JSON answers and repair retries, merge rules, HTTP errors, timeouts, redirects, key handling and redaction, settings validation, `llm-test` |
 | `test_fetch_startup_cli` | downloads from a local server (oversize, wrong content, hostile redirect), the startup launcher, command-line smoke tests |
 | `test_review_findings` | one regression test per finding of the independent security review |
+| `test_december_review` | regression tests for the December 2026 code review: bulk changes, edits made during a request, removals by chat models, script rules, the npm launcher, rollback, the lock, old requests, setup, server settings, caching |
 | `test_luacheck` | the Lua lexer, parser and script checker: accepted and refused scripts, bypass attempts, a seeded fuzz test, parity with LuaJIT's own compiler |
 | `test_luacheck_bypass` | one regression test per script-checker bypass found by the adversarial review, plus the ordinary scripts that must stay allowed, parser parity (`break`, nested `[[`) and the `/run` line rules the addon shares |
 | `test_hardening` | robustness findings of the review: hostile agent or endpoint output, files that are not text, the watcher's catch-all reply, name matching, launcher encoding, linear-time parsing and picture scanning |
@@ -42,10 +43,10 @@ To change a golden file on purpose: `set UPDATE_GOLDEN=1`, run the tests once, r
 
 ## The Lua addon, offline (LuaJIT)
 `tests/test_lua_addon.py` runs the real addon files, including the window, against a fake copy of the WoW
-API (`tests/lua/wow_stub.lua`) through `tests/lua/run.lua`. About 60 behavior tests cover: macros created,
+API (`tests/lua/wow_stub.lua`) through `tests/lua/run.lua`. About 160 behavior tests cover: macros created,
 updated, removed and de-duplicated; surnames and character matching; combat; malformed and hostile data;
 chat escapes; replies; `/mf live` with slots; `/mf ask` (screenshot, acknowledgement, slot polling, sound,
-timeout); the minimap button and window (clicks, dragging, every label inside the window); export and
+timeouts, waiting through combat); the minimap button and window (clicks, dragging, every label inside the window); export and
 probe. A second test feeds the addon the real files the Python tool generates (quotes, backslashes,
 `]]`, accented and Chinese text, newlines, `%`) and checks that exactly the right macros come out.
 
@@ -78,13 +79,15 @@ this after changing the addon (`addon/MacroForge/*.lua`) and after a client upda
 2. **Apply:** `/mf live` says `no new macros`. Add a macro to `macros.json`, `build`, `install`,
    `/mf live` -> `1 created` and it is in `/macro`. Put it in `remove` and repeat -> `1 removed`.
 3. **Export and probe:** `/mf export`, `/reload`, `python macroforge.py spellbook` shows your spells, pet and
-   identity. After a client update also `/mf probe`, `/reload`, `python macroforge.py report`.
+   identity. After a client update also `/mf probe`, `/reload`, `python macroforge.py report`; the script function
+   list should hold no names from your other addons.
 4. **In-game request** (watcher running: `python macroforge.py startup --now`): click the minimap button,
    type a request, Send. Colored squares flash in the top-left corner; within about 12 seconds the status
    says the PC is working on it; then the reply prints, the macro appears and the ready-check sound plays,
    with no reload. `data/watch.log` has the request, reply, model and cost, and the request pictures are gone
    from the `Screenshots` folder. With the watcher stopped you should see "has not picked up the request"
-   after about 12 seconds, and starting it within ten minutes still answers (fetch with `/mf live`).
+   after about 12 seconds, and starting it within ten minutes still answers (fetch with `/mf live`). Send one
+   request and enter combat before the reply: it arrives after the fight.
 5. **Window:** left-click opens the simple view, right-click opens it with Advanced showing, the button
    drags around the minimap, Esc closes the window, "Show minimap button" and `/mf button` hide and show
    it. Look for overlapping text and cut-off buttons.

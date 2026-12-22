@@ -77,13 +77,13 @@ Works for any class. Your `macros.json` is personal and untracked; the first run
 | `status` | read-only: is anything out of date (game data, probe, installed addon, watcher, ...) and what to do |
 | `update [--check]` | get the newest MacroForge (or only say whether there is one); keeps your config, macros and data |
 | `icon <words>` / `spell <name>` | look up icon ids |
-| `spells <class> [--max-level N] [--find text]` | every spell a class can learn |
+| `spells <class> [--max-level N] [--find text]` | every spell a class can learn (the options only filter what is shown) |
 | `report` | turn `/mf probe` results into `reference/compat-<toc>.md` |
 | `spellbook` | print the saved variables the addon wrote |
-| `setup` | guided first-time setup (what `setup.cmd` runs) |
+| `setup` | guided setup (what `setup.cmd` runs); run it again to change the game folder, account or AI |
 | `shotcheck` | diagnostic: decode the request strip in the newest TGA screenshot |
 | `cache [--write]` | raw-file route: merge macros into `macros-cache.txt` (game closed; `--write` backs up first) |
-| `watch`, `login`, `startup [--remove] [--now]`, `rollback` | the optional in-game request feature |
+| `watch`, `login`, `startup [--remove] [--now]`, `rollback` | the optional in-game request feature; `rollback` undoes the last change to `macros.json` |
 
 ## In-game commands
 | Command | Does |
@@ -107,7 +107,8 @@ After `export` or `probe`, run `/reload` so the game writes the file, then use t
 ## In-game requests (optional)
 Not required. This lets you type a request in the game instead of switching to Claude. It needs a small
 program running on your PC (a game cannot start programs) and uses your own AI account (Claude by default): a request
-costs a few cents of usage.
+used about 1 to 12 cents in our use, depending on the model (see `agent_model` under
+[Configuration](#configuration)).
 
 **One-time:** install the standalone Claude Code CLI (PowerShell: `irm https://claude.ai/install.ps1 | iex`,
 or `winget install Anthropic.ClaudeCode`, or `npm install -g @anthropic-ai/claude-code`), then run
@@ -125,14 +126,16 @@ afterwards:
    seconds and takes a screenshot (it switches the screenshot format to TGA for that moment).
 2. The watcher reads the picture from the game's `Screenshots` folder, tells the game "got it", and runs the
    agent. About 10 to 40 seconds later it writes the reply and macros into the addon data.
-3. Meanwhile the addon loads a spare slot every 10 seconds (the first check is after 12 seconds). When the
-   reply for your request is there, it creates the macros, prints the reply and plays the ready-check sound.
-   If the watcher is not running you are told after about 12 seconds; if nothing arrives within three
-   minutes it stops; `/mf live` fetches a late reply. Each check uses one slot; `/reload` resets them.
+3. Meanwhile the addon loads a spare slot every 10 seconds (the first check is after 12 seconds; after a
+   minute it checks every 20 seconds). When the reply for your request is there, it creates the macros, prints
+   the reply and plays the ready-check sound. If the watcher is not running you are told after about 12
+   seconds. The addon stops waiting after three minutes, or after seven once your PC has the request; time in
+   combat does not count. `/mf live` fetches a late reply. Each check uses one slot; `/reload` resets them.
 
 Request pictures are deleted after they are handled (the setting `delete_request_shots`; if the game still
 holds a file the watcher retries for a minute and then logs which file to delete by hand). Every request is
-recorded in `data/watch.log` before the picture goes.
+recorded in `data/watch.log` before the picture goes. If the watcher was off, a saved request is still answered
+when it starts, unless it is more than a day old: then the reply asks you to send it again.
 
 **Ideas and history (in the window, no watcher needed for the ideas):** the **Macro ideas** button opens a side
 panel with three ready-made macros for your class (what each does, its icon and text, and an **Add** button that
@@ -143,7 +146,7 @@ rules as AI macros); they live in `mforge/resources/suggestions.toml`.
 
 **Scripts (`/mf script`, or the Script button in the window):** the AI writes a short `/run` Lua script
 (print your coordinates, rename your pet at random, toggle the music) as a macro. Scripts are checked more
-strictly than macros: no chat, items, gold, mail, trades or guilds; no timers, loops without a bound, or
+strictly than macros: no chat, items, gold, bank, mail, trades, guilds, talents or dialog choices; no timers, loops without a bound, or
 anything that repeats by itself; at most one game action per key press. The first time you press one,
 Blizzard shows its own warning ("You are attempting to run a custom script..."); that is normal and appears
 for every script from any source. The checks are designed to stay within Blizzard's rules for macros and
@@ -162,10 +165,14 @@ things like a hearthstone or a script that is not class specific.)
 so. Other topics (builds, quests, general knowledge) are politely declined, because the AI only has the macro
 reference to go on and would otherwise guess.
 
-**Bulk changes need CONFIRM:** if one request would remove or edit 3 or more of your macros (`confirm_changes_at`),
-nothing is changed and the reply tells you which ones; ask again with the word CONFIRM in the request to go
-ahead ("confirm: delete all my macros"). Adding macros never needs it. If the AI names an icon that does not
-exist, the macro is still added with the default icon (with `#showtooltip` the game shows the spell's).
+**Bulk changes need CONFIRM:** if the answer to one request would remove, edit or leave out 3 or more of your
+macros (`confirm_changes_at`), nothing is changed and the reply tells you which ones; ask again with the word
+CONFIRM in the request to go ahead ("confirm: delete all my macros"). Adding macros never needs it. If the AI
+names an icon that does not exist, the macro is still added with the default icon (with `#showtooltip` the game
+shows the spell's).
+
+**Editing `macros.json` during a request** is safe: your edits are kept and the AI's change is added to them. If
+both changed the same macro, the request is refused and yours stays.
 
 **Using GPT or a local model instead of Claude:** choose it in `setup.cmd` (or run
 `python macroforge.py setup --backend openai` or `--backend local`), or set it in `config.json`:
@@ -176,6 +183,8 @@ Any service with an OpenAI-style chat endpoint works: OpenAI, OpenRouter, Ollama
 (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`) and others. Setup lets you keep your API
 key in Windows Credential Manager (recommended: Windows' encrypted vault for saved passwords) or in an
 environment variable you set yourself (`MACROFORGE_API_KEY`, takes priority); it is never in `config.json`.
+Services differ in the settings they accept; if one is refused, MacroForge changes it or leaves it out and tries
+again. If a reply says the AI used up its answer limit, raise `llm_max_tokens`.
 Test the connection with `python macroforge.py llm-test`. **Smaller local models make noticeably more
 mistakes** than Claude or GPT: they may misread a request, ignore the rules, ramble off topic or write macros
 the checks reject. Nothing wrong is installed (every answer is checked first), but expect more "Rejected"
@@ -186,8 +195,9 @@ hourly request limit.
 
 **Safety:** the agent runs in a throwaway folder with copies of a few files, no shell and no web access.
 Its result is used only if it validates (safe command list, real conditionals, size limits). `macros.json`
-is backed up before every request (`rollback` restores it) and every request is logged in `data/watch.log`
-with its cost. Details: [docs/SECURITY.md](docs/SECURITY.md).
+is backed up before every request, and every request is logged in `data/watch.log` with its cost.
+`python macroforge.py rollback` undoes the last change (run it again to go back further; the replaced version is
+kept in `data/backups/`), then `build` and `install` apply it. Details: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Configuration
 `config.json` (all keys optional; unknown keys are reported):
@@ -200,13 +210,13 @@ with its cost. Details: [docs/SECURITY.md](docs/SECURITY.md).
 | `max_account_macros`, `max_char_macros` | 120, 18 | macro slot limits; a new `/mf ask` macro for a full character is saved account-wide |
 | `claude_path` | auto | full path of `claude.exe` (executed as-is; must exist) |
 | `agent_backend` | `claude` | `claude`, or `openai` for any OpenAI-style endpoint (GPT, Ollama, LM Studio, ...) |
-| `agent_model` | CLI default (Sonnet 5.5 so far) | model for in-game requests (required for `openai`); `claude-haiku-5-5` used about 15x less in our test, with slightly less careful macros |
+| `agent_model` | the Claude CLI's own default (it can change when the CLI updates) | model for in-game requests (required for `openai`). For Claude: `opus`, `sonnet` or `haiku` for the newest one your CLI knows, or an exact name such as `claude-opus-5-6`. `claude-haiku-5-5` used about 15x less in our test, with slightly less careful macros |
 | `llm_base_url`, `llm_api_key_env`, `llm_max_tokens`, `llm_json_mode`, `llm_retries`, `agent_context_file` | see `config.example.json` | settings for `agent_backend: openai` and a custom rules file |
 | `agent_max_budget_usd` | 0.5 | spend cap per request (0 disables) |
 | `agent_timeout_seconds` | 300 | time limit per request |
 | `delete_request_shots` | true | delete the request screenshots once handled (only those; your own screenshots are never touched) |
 | `max_requests_per_hour` | 10 | hourly cap (kept across restarts) |
-| `confirm_changes_at` | 3 | a request that removes or edits this many macros at once is refused unless it contains the word CONFIRM (1-100) |
+| `confirm_changes_at` | 3 | a request that removes, edits or leaves out this many macros at once is refused unless it contains the word CONFIRM (1-100) |
 | `max_request_chars` | 500 | longest accepted request text |
 | `blocked_commands` | script, run, dump, console, tinspect, click, logout, guild admin, ... (see `mforge/resources/defaults.toml`) | slash commands the agent may never write |
 | `fetch_allowed_hosts` | wago.tools, api.github.com, github.com, githubusercontent.com | hosts `fetch` may contact |
@@ -244,7 +254,7 @@ tables, icon names) is downloaded from wago.tools and the wow-listfile on your P
 
 ## Development and tests
 ```
-python -m unittest discover -s tests          # ~340 tests, no game or network needed
+python -m unittest discover -s tests          # about 700 tests, no game or network needed
                                               # (the Lua addon tests need LuaJIT: winget install DEVCOM.LuaJIT)
 MACROFORGE_LIVE_TESTS=1 python -m unittest tests.test_live -v    # optional, calls the real Claude CLI
 ```

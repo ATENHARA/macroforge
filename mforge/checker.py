@@ -18,7 +18,7 @@ _COMMAND = re.compile(r"^\s*/\s*([A-Za-z0-9_]+)(.*)$")
 _CLAUSE = re.compile(r"^\s*((?:\[[^\]]*\]\s*)*)(.*)$")
 _RESET = re.compile(r"^reset=\S+\s*")
 _RANK = re.compile(r"\(.*\)$")
-_ALWAYS_KNOWN_SPELLS = {"attack", "shoot", "auto shot"}
+ALWAYS_KNOWN_SPELLS = {"attack", "shoot", "auto shot"}
 
 
 @dataclass(frozen=True)
@@ -142,7 +142,7 @@ def spell_names_in(body: str) -> list[str]:
 def known_spell_names(settings: Settings, class_name: str) -> set[str]:
     """Lowercase names of the spells a class can learn, plus the always-available ones."""
     names = {s["name"].lower() for s in class_spells(settings.data, class_name)}
-    return names | _ALWAYS_KNOWN_SPELLS
+    return names | ALWAYS_KNOWN_SPELLS
 
 
 def _spell_findings(command: str, args: str, class_spell_names: set[str],

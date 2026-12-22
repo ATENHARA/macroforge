@@ -1,6 +1,10 @@
 """Generate the Lua data file that the in-game addon loads."""
 from __future__ import annotations
 
+import re
+
+from .errors import ValidationError
+
 _ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
 
 
@@ -77,3 +81,15 @@ def render_data(spec: dict, rev: int, replies: list[dict]) -> str:
             f"  remove = {{\n    account = {{ {_names(remove['account'])} }},\n"
             f"    chars = {{\n{remove_chars}\n    }},\n  }},\n"
             f"  replies = {{\n{lua_replies(replies)}\n  }},\n}}\n")
+
+
+_REPLIES_START = "\n  replies = {\n"  # a raw line break: strings only ever hold the escape
+
+
+def replace_replies(text: str, rev: int, replies: list[dict]) -> str:
+    """``text`` (from :func:`render_data`) with another ``rev`` and other replies."""
+    head, found, _old = text.rpartition(_REPLIES_START)
+    if not found:
+        raise ValidationError("the data built last is damaged")
+    head = re.sub(r"\n  rev = \d+,", f"\n  rev = {int(rev)},", head, count=1)
+    return head + _REPLIES_START + lua_replies(replies) + "\n  },\n}\n"

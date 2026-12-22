@@ -42,17 +42,18 @@ class ExportLookupTests(AccountsCase):
         self.assertEqual(watcher.find_export(self.all, "Testy Mage")["char"], "Testy")
         self.assertEqual(watcher.find_export(self.all, "Other One")["char"], "Other")
 
-    def test_an_unknown_character_gets_the_most_recently_used_accounts_export(self):
-        self.assertEqual(watcher.find_export(self.all, "Nobody Known")["char"], "Other")
-        self.assertEqual(watcher.find_export(self.all)["char"], "Other")
+    def test_an_unknown_character_never_gets_somebody_elses_spells(self):
+        self.assertIsNone(watcher.find_export(self.all, "Nobody Known"))
+        self.assertIsNone(watcher.find_export(self.all, ""))
 
     def test_a_pinned_account_only_looks_at_itself(self):
         self.assertEqual(self.settings.account_dirs, [self.root / ACCOUNT])
-        self.assertEqual(watcher.find_export(self.settings, "Other One")["char"], "Testy")
+        self.assertEqual(watcher.find_export(self.settings, "Testy Mage")["char"], "Testy")
+        self.assertIsNone(watcher.find_export(self.settings, "Other One"))
 
     def test_accounts_without_saved_data_are_skipped_quietly(self):
         (self.other_vars / "MacroForge.lua").unlink()
-        self.assertEqual(watcher.find_export(self.all, "Other One")["char"], "Testy")
+        self.assertEqual(watcher.find_export(self.all, "Testy Mage")["char"], "Testy")
         (self.sb.saved_vars / "MacroForge.lua").unlink()
         self.assertIsNone(watcher.find_export(self.all, "Other One"))
 
