@@ -586,7 +586,8 @@ local function askRequest(text, mode)
             note("could not take the screenshot: " .. tostring(err))
             return
         end
-        note("Request sent. Your " .. mode .. " will be added automatically when it's ready.")
+        -- it may be a question or a removal, so don't promise a new macro
+        note("Request sent. The reply will appear here, and any " .. mode .. " changes are applied automatically.")
         pollForReply(id, 0)
     end)
     note("Sending your " .. (mode == "script" and "script request" or "request")

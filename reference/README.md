@@ -4,8 +4,8 @@ Written for WoW: Forever (Classic+; the client build and TOC number are in the n
 
 ## How versions are handled
 1. The files below are the wiki-derived reference. Status marks: `[?]` = unconfirmed on Forever, `[ok]` = confirmed by in-game test.
-2. `/mf probe` in game asks the client what it really supports (slash commands, conditionals, API presence) and stamps the result with `GetBuildInfo` (version, build, TOC).
-3. `python macroforge.py report` turns that into `compat-<toc>.md`. That file is the source of truth for a given build; regenerate it after each client update.
+2. The addon's probe (it runs by itself after a game update, or with `/mf probe`) asks the client what it really supports (slash commands, conditionals, API presence) and stamps the result with `GetBuildInfo` (version, build, TOC).
+3. `python macroforge.py report` turns that into `compat-<toc>.md`. That file is the source of truth for a given build.
 4. `python macroforge.py check` (also run by `build`) validates macros against the probe data when present, otherwise against the wiki list.
 
 ## Files

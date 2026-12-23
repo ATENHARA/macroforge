@@ -81,6 +81,13 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(ConfigError, msg=text):
                 Settings.load(self.tmp)
 
+    def test_the_example_config_changes_nothing(self):
+        """Copied as config.json it must equal the defaults (it once shortened the blocked commands)."""
+        defaults = Settings.load(self.tmp)
+        example = Path(__file__).resolve().parent.parent / "config.example.json"
+        (self.tmp / "config.json").write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(Settings.load(self.tmp), defaults)
+
     def test_unknown_keys_warn(self):
         self.write_config('{"bogus": 1}')
         with self.assertLogs("mforge.settings", level="WARNING") as logs:

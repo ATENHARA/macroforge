@@ -1,10 +1,13 @@
--- MacroForge probe (/mf probe): read-only capability tests. Nothing here casts,
+-- MacroForge probe: read-only capability tests. Runs by itself when the game was updated (see the end
+-- of this file) or with /mf probe. Nothing here casts,
 -- targets or automates anything; it only asks the client what it supports, using
 -- public functions, and saves the answers to SavedVariables (MacroForgeProbe).
 --   * slash commands: every SLASH_* global the client defines
 --   * conditionals:   run through SecureCmdOptionParse, the parser macros use
 --   * API presence:   does this global function / namespace exist on this build
 -- macroforge.py then turns the result into reference/compat-<toc>.md.
+
+local FORMAT = 2  -- raise this when the probe records something new or different: it then runs again
 
 local CONDITIONALS = {
     "help", "harm", "dead", "exists", "party", "raid", "unithasvehicleui",
@@ -76,7 +79,7 @@ local function parse(opts)
 end
 
 local function runProbe()
-    local out = { time = date("%Y-%m-%d %H:%M:%S"), conditionals = {}, api = {}, slash = {} }
+    local out = { format = FORMAT, time = date("%Y-%m-%d %H:%M:%S"), conditionals = {}, api = {}, slash = {} }
     local version, build, bdate, toc, localized, btype = GetBuildInfo()
     out.build = { version = version, build = build, date = bdate, toc = toc, localized = localized, buildType = btype }
 
@@ -118,7 +121,27 @@ end
 
 function MacroForge_Probe()
     MacroForgeProbe = runProbe()
-    print(("|cff66ccffMacroForge:|r probe done (build %s, toc %s): %d slash commands, %d conditionals, %d game functions for scripts. /reload to write to disk, then run `python macroforge.py report`."):format(
+    print(("|cff66ccffMacroForge:|r probe done (build %s, toc %s): %d slash commands, %d conditionals, %d game functions for scripts. The game saves it when you /reload, log out or exit; the PC watcher then picks it up (without it, run `python macroforge.py report`)."):format(
         tostring(MacroForgeProbe.build.version), tostring(MacroForgeProbe.build.toc),
         #MacroForgeProbe.slash, #CONDITIONALS, #MacroForgeProbe.script.names))
 end
+
+-- Is the saved result from this very build, made by this version of the probe?
+local function upToDate()
+    local version, build = GetBuildInfo()
+    local saved = MacroForgeProbe
+    local made = type(saved) == "table" and saved.format == FORMAT and saved.build
+    return type(made) == "table" and made.version == version and made.build == build
+end
+
+-- After a game update, probe while logging out or reloading: the game writes the saved variables right
+-- after this event, and nobody notices the moment it takes. If anything goes wrong the old result stays.
+local watcher = CreateFrame("Frame")
+watcher:RegisterEvent("PLAYER_LOGOUT")  -- also fires on /reload and when the game is closed normally
+watcher:SetScript("OnEvent", function()
+    pcall(function()
+        if upToDate() then return end
+        local result = runProbe()
+        if #result.script.names > 0 then MacroForgeProbe = result end
+    end)
+end)

@@ -6,7 +6,6 @@ written, downloaded or started. Each problem comes with what the player can do a
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +18,7 @@ from .fetch import installed_build
 from .install import slot_dirs
 from .luacheck import check_script_body
 from .probe import load_known_api
+from .probestore import probe_build, saved_probe, stored_probe
 from .settings import Settings
 from .spec import read_spec
 from .startup import startup_file
@@ -61,25 +61,22 @@ def check_game_data(settings: Settings) -> Check:
                  f"{data or 'missing'}", "python macroforge.py fetch, then build and install")
 
 
-def _probe(settings: Settings) -> dict:
-    try:
-        probe = json.loads(_read(settings.data / "probe.json") or "{}")
-    except ValueError:
-        return {}
-    return probe if isinstance(probe, dict) and isinstance(probe.get("build"), dict) else {}
-
-
 def check_probe(settings: Settings) -> Check:
     """The client was probed on this build (commands, conditionals and script functions)."""
-    probe, game = _probe(settings), ""
+    probe, game = stored_probe(settings), ""
     try:
         game = installed_build(settings)
     except MacroForgeError:
         pass
-    redo = "in game: /mf probe, then /reload; then python macroforge.py report"
+    if game and saved_probe(settings, game):
+        redo = "python macroforge.py report (the game has saved new results)"
+    else:
+        redo = ("log in to the game, then /reload or exit it: the addon probes a new build by "
+                "itself and the watcher saves the results (without the watcher, or if this stays: "
+                "/mf probe, /reload, python macroforge.py report)")
     if not probe:
         return Check("probe", False, "no probe results yet", redo)
-    probed = f"{probe['build'].get('version')}.{probe['build'].get('build')}"
+    probed = probe_build(probe)
     if game and probed != game:
         return Check("probe", False, f"probed on {probed}, the game is now {game}", redo)
     return Check("probe", True, f"probed on {probed}")
@@ -87,7 +84,7 @@ def check_probe(settings: Settings) -> Check:
 
 def check_interface(settings: Settings) -> Check:
     """The addon's ``## Interface:`` number matches the client (else the game says out of date)."""
-    toc = _probe(settings).get("build", {}).get("toc")
+    toc = stored_probe(settings).get("build", {}).get("toc")
     addon = _INTERFACE.search(_read(settings.addon_src / "MacroForge.toc"))
     slot = _INTERFACE.search(read_text("slot.toc"))
     numbers = {int(m.group(1)) for m in (addon, slot) if m}
@@ -103,7 +100,7 @@ def check_interface(settings: Settings) -> Check:
 
 def check_compat_report(settings: Settings) -> Check:
     """There is a compatibility report for the probed interface number."""
-    toc = _probe(settings).get("build", {}).get("toc")
+    toc = stored_probe(settings).get("build", {}).get("toc")
     if not isinstance(toc, int):
         return Check("compat report", True, "no probe yet")
     report = settings.root / "reference" / f"compat-{toc}.md"

@@ -21,7 +21,6 @@
   "max_requests_per_hour": 10,
   "max_request_chars": 500,
   "delete_request_shots": true,
-  "blocked_commands": ["script", "run", "dump", "console"],
   "fetch_allowed_hosts": ["wago.tools", "api.github.com", "github.com", "githubusercontent.com"],
   "fetch_allow_http": false,
   "fetch_wago_url": "https://wago.tools/db2/{table}/csv?build={build}",

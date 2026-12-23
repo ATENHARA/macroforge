@@ -26,14 +26,19 @@ all its functions. Scripts are macros, so 255 bytes.
 ## When the user asks to update MacroForge
 Run `python macroforge.py update --check`; if there is a newer version, ask before running `update` (it replaces the
 program files, keeps `config.json`, `macros.json` and `data/`). Then run `python macroforge.py status` and work
-through each ACTION, asking the user to do the in-game steps (`/mf probe`, `/reload`, restarting the game).
+through each ACTION, asking the user to do the in-game steps (`/reload` or logging out after a game update,
+restarting the game).
 
 ## When changing the code
-- Layout: `macroforge.py` is a thin entry point; the library is the `mforge/` package (one job per module;
-  `/mf ask` requests arrive as screenshots: `stripcodec.py` decodes them, `shots.py` finds and cleans up
-  the pictures, the addon's `Codec.lua` draws them, `UI.lua` is the minimap button and window; `setup.py` is the first-run wizard behind `setup.cmd`; `agent.py` runs the Claude CLI, `luaparse.py` and `luacheck.py` check `/run` scripts, `suggest.py` builds the checked macro ideas and script examples shown in the window (`resources/suggestions.toml`), `llm.py` talks to
-  OpenAI-style chat endpoints and `keystore.py` keeps its API key in Credential Manager; the watcher picks one with `agent_backend`);
-  prompt text and command/conditional lists live in `mforge/resources/`, not in code.
+- Layout: `macroforge.py` is a thin entry point; the library is the `mforge/` package, one job per module. Prompt
+  text and command, conditional and script rule lists live in `mforge/resources/`, not in code.
+  - Requests: the addon's `Codec.lua` draws them, `stripcodec.py` decodes the picture, `shots.py` finds and cleans up
+    pictures, `watcher.py` handles them.
+  - AI: `agent.py` runs the Claude CLI, `llm.py` talks to OpenAI-style endpoints (`agent_backend` picks one),
+    `keystore.py` keeps the API key in Credential Manager.
+  - Checks: `checker.py` (macros), `luaparse.py` and `luacheck.py` (`/run` scripts), `suggest.py` (the ideas in
+    `resources/suggestions.toml`), `probe.py` and `probestore.py` (what the game version supports).
+  - `UI.lua` is the minimap button and window; `setup.py` is the wizard behind `setup.cmd`.
 - Run the tests before and after: `python -m unittest discover -s tests` (about two and a half minutes, no game needed).
   `tests/test_style.py` enforces the style rules below.
 - Rules: library code raises `MacroForgeError` subclasses (only `cli.py` turns them into exit codes); no

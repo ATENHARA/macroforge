@@ -28,6 +28,7 @@ from .checker import check_spec
 from .errors import MacroForgeError, ValidationError
 from .fsutil import atomic_write_bytes, atomic_write_text, system_exe
 from .install import build_addon, install, refresh_replies
+from .probestore import collect_probe
 from .savedvars import load_sv, read_sv
 from .settings import Settings
 from .shots import (GIVE_UP_SECONDS, STALE_LOOK_LIMIT, ShotScanner, cleanup, read_request,
@@ -665,6 +666,10 @@ def run_watcher(settings: Settings, runner: Callable | None = None,
             if mtime != last:
                 last = mtime
                 sleep(settle_seconds)  # let the game finish writing
+                try:
+                    collect_probe(settings)  # first, so that requests are checked against it
+                except Exception:
+                    log.exception("could not save the probe results")
                 try:
                     process_new_requests(settings, state, runner, now)
                 except Exception:  # nothing a file contains may stop the watcher

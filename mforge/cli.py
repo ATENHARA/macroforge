@@ -17,8 +17,8 @@ from .fetch import fetch_all
 from .fsutil import atomic_write_text
 from .icons import load_icons
 from .install import build_addon, create_slots, install
-from .probe import api_names_text, known_api, render_report
-from .savedvars import load_sv
+from .probe import render_report
+from .probestore import saved_probe, store_probe
 from .settings import DEFAULT_ROOT, Settings
 from .spec import load_spec, read_spec
 from .spells import class_spells, load_spells
@@ -145,16 +145,12 @@ def cmd_spellbook(settings: Settings, args: argparse.Namespace) -> int:
 
 def cmd_report(settings: Settings, args: argparse.Namespace) -> int:
     """Write the compatibility report from the probe results."""
-    probe = load_sv(settings.saved_vars_file, "MacroForgeProbe")
+    probe = saved_probe(settings)
     if not probe:
         raise ValidationError(
             "no probe data: in game run `/mf probe`, then `/reload`, then re-run this")
     report = render_report(probe)
-    settings.data.mkdir(exist_ok=True)
-    atomic_write_text(settings.data / "probe.json", json.dumps(probe, indent=1))
-    known = known_api(probe)
-    if known:
-        atomic_write_text(settings.data / "api-names.txt", api_names_text(known))
+    store_probe(settings, probe)
     out = settings.root / "reference" / f"compat-{report.toc}.md"
     out.parent.mkdir(exist_ok=True)
     atomic_write_text(out, report.text)

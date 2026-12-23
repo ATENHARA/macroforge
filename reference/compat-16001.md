@@ -1,5 +1,5 @@
-# Compatibility report - build 1.60.1 (toc 16001, build 71542)
-_Generated from `/mf probe` at 2026-12-22 03:49:57. Re-run on each client update; results are for this build only._
+# Compatibility report - build 1.60.1 (toc 16001, build 71619)
+_Generated from `/mf probe` at 2026-12-22 16:28:56. Re-run on each client update; results are for this build only._
 
 Control (made-up conditional) gave pos=`Y` neg=`N`.
 
@@ -94,7 +94,7 @@ Control (made-up conditional) gave pos=`Y` neg=`N`.
 | `extrabar` | supported | N | Y | N |
 | `flyable` | supported | N | Y | N |
 | `flying` | supported | N | Y | N |
-| `form:1` | supported | N | Y | N |
+| `form:1` | supported | Y | N | N |
 | `group` | supported | N | Y | N |
 | `group:party` | supported | N | Y | N |
 | `group:raid` | supported | N | Y | N |
@@ -116,10 +116,10 @@ Control (made-up conditional) gave pos=`Y` neg=`N`.
 | `possessbar` | supported | N | Y | N |
 | `pvpcombat` | supported | N | Y | N |
 | `raid` | supported | N | Y | N |
-| `resting` | supported | N | Y | N |
+| `resting` | supported | Y | N | N |
 | `shapeshift` | supported | N | Y | N |
 | `spec:1` | supported | Y | N | N |
-| `stance:1` | supported | N | Y | N |
+| `stance:1` | supported | Y | N | N |
 | `stealth` | supported | N | Y | N |
 | `swimming` | supported | N | Y | N |
 | `talent:1/1` | supported | N | Y | N |
@@ -171,4 +171,4 @@ Control (made-up conditional) gave pos=`Y` neg=`N`.
 | hash_SlashCmdList | table |
 
 ## Script API
-20216 game functions and objects, 4943 members of 271 C_ namespaces recorded for the script checker.
+18675 game functions and objects, 4943 members of 271 C_ namespaces recorded for the script checker.

@@ -385,7 +385,8 @@ test("/mf ask saves the request, sends it as a screenshot and restores the forma
     eq(w.formats_at_shot[1], "tga")
     w.advance(2)
     eq(w.cvars.screenshotFormat, "jpeg")
-    truthy(chat_has(w, "Request sent"), chat_dump(w))
+    truthy(chat_has(w, "Request sent. The reply will appear here"), chat_dump(w))
+    truthy(not chat_has(w, "Your macro will be added"), "a question must not be promised a macro")
 end)
 
 test("/mf ask ids increase, the list is capped, and bad input is refused", function()
@@ -1100,6 +1101,43 @@ test("the probe records the game's own functions and leaves other addons out", f
     for i = 2, #script.names do if script.names[i - 1] > script.names[i] then sorted = false end end
     truthy(sorted, "names are sorted")
     truthy(chat_has(w, "game functions for scripts"), chat_dump(w))
+end)
+
+test("a new game build is probed at logout, once, and a current result is left alone", function()
+    local w = world({}, data())
+    w.env.issecurevariable = function() return true end
+    w.fire("PLAYER_LOGIN")
+    eq(w.env.MacroForgeProbe, nil, "nothing is probed while playing")
+    w.fire("PLAYER_LOGOUT")
+    local first = w.env.MacroForgeProbe
+    eq(first.build.build, "70291")
+    truthy(#first.script.names > 0 and next(first.conditionals), "the result is complete")
+    truthy(not chat_has(w, "probe"), chat_dump(w))
+    w.fire("PLAYER_LOGOUT")
+    truthy(w.env.MacroForgeProbe == first, "probed again for the same build")
+    w.env.GetBuildInfo = function() return "1.60.1", "70999", "x", 16001, "", "" end
+    w.fire("PLAYER_LOGOUT")
+    eq(w.env.MacroForgeProbe.build.build, "70999")
+    w.env.MacroForgeProbe.format = nil  -- made by an older version of the probe
+    w.fire("PLAYER_LOGOUT")
+    truthy(w.env.MacroForgeProbe.format, "an old kind of result is renewed")
+end)
+
+test("a failing or empty probe at logout keeps the old result and raises no error", function()
+    local w = world({}, data())
+    local old = { build = { version = "1", build = "1" } }
+    w.env.MacroForgeProbe = old
+    w.env.issecurevariable = nil
+    w.fire("PLAYER_LOGOUT")
+    truthy(w.env.MacroForgeProbe == old, "an empty function list replaced a good result")
+    w.env.issecurevariable = function() return true end
+    w.env.date = function() error("gone") end
+    w.fire("PLAYER_LOGOUT")
+    truthy(w.env.MacroForgeProbe == old, "a failed probe replaced a good result")
+    w.env.MacroForgeProbe = "damaged"
+    w.env.date = function() return "now" end
+    w.fire("PLAYER_LOGOUT")
+    eq(type(w.env.MacroForgeProbe), "table")
 end)
 
 test("the probe copes with a client that has no issecurevariable", function()
