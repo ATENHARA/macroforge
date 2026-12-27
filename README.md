@@ -46,7 +46,7 @@ Run `setup.cmd` again to change the game folder, account or AI. It keeps your ma
 - `char`: full character name. Leave it out for an account-wide macro.
 - `icon`: `"spell:Name"`, `"icon:file_name"`, a number, or leave it out (`#showtooltip` then shows the spell's icon).
 - `classes`: lets the check verify spell names. `remove`: macros to delete.
-- Limits: name 16 characters, text 255 **bytes**, 120 account-wide macros and 18 per character.
+- Limits: name 16 characters, text 255 **bytes**, 120 account-wide macros and 30 per character.
 
 **Deleting:** a MacroForge macro you delete in the game stays deleted unless its text or icon changes later. To
 remove it from `macros.json` too, ask for that or use `remove`.
@@ -133,7 +133,7 @@ Everything in `config.json` is optional. The most useful settings:
 | `max_requests_per_hour` | 10 | hourly limit |
 | `confirm_changes_at` | 3 | how many macros one request may change before it needs CONFIRM |
 | `delete_request_shots` | true | delete request pictures afterwards; your own screenshots are never touched |
-| `max_account_macros`, `max_char_macros` | 120, 18 | when a character is full, new requested macros are saved account-wide |
+| `max_account_macros`, `max_char_macros` | 120, 30 | when a character is full, new requested macros are saved account-wide |
 | `claude_path` | found automatically | full path of the Claude program |
 | `blocked_commands` | see `mforge/resources/defaults.toml` | commands the AI may never write. Setting this replaces the whole list |
 
@@ -151,7 +151,8 @@ It creates macros and does not automate play. It is not affiliated with or endor
 `python -m unittest discover -s tests` runs about 700 tests without the game or a network. See
 [docs/TESTING.md](docs/TESTING.md) for the in-game checklist and `AGENTS.md` for the code layout and rules.
 
-**Known gaps:** talents are not in the spell table, and the macro limits (120 and 18) are inferred from the client.
+**Known gaps:** talents are not in the spell table, and the macro limits (120 and 30) are copied from
+Blizzard's interface code (build 71619), so a patch could change them.
 
 ## License
 [PolyForm Noncommercial 1.0.0](LICENSE): free to use, change and share, but not for commercial use. Credits:

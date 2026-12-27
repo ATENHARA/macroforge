@@ -3,7 +3,7 @@
   "account": "",
   "product": "",
   "max_account_macros": 120,
-  "max_char_macros": 18,
+  "max_char_macros": 30,
   "claude_path": "",
   "agent_backend": "claude",
   "agent_model": "",

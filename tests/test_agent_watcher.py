@@ -407,6 +407,16 @@ class FullCharacterTests(WatcherCase):
         self.assertNotIn("account-wide", reply)
         self.assertEqual(self.macros_by_name()["Corr"]["char"], "Test Char")
 
+    def test_a_character_holds_thirty_macros_by_default(self):
+        self.assertEqual(self.settings.max_char_macros, 30)
+        spec = json.loads(self.spec_text())
+        spec["macros"] += [dict(NEW_MACRO, name=f"M{i}", char="Test Char") for i in range(28)]
+        self.settings.spec.write_text(json.dumps(spec), encoding="utf-8")  # 29 with Fear MO
+        self.assertNotIn("account-wide", self.handle())
+        self.assertEqual(self.macros_by_name()["Corr"]["char"], "Test Char")  # the 30th
+        reply = self.handle(runner=fake_process(add_macro(dict(NEW_MACRO, name="Extra"))))
+        self.assertIn("character macros full, saved account-wide: Extra", reply)
+
     def test_both_lists_full_is_refused_and_names_the_macros(self):
         full = dataclasses.replace(self.settings, max_char_macros=1, max_account_macros=1)
         before = self.spec_text()

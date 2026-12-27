@@ -88,6 +88,22 @@ test("it works whether or not the client reports the per-character flag", functi
     end
 end)
 
+test("a character's 30 macros are all created, found again and removed at the last index", function()
+    local w = world({}, data({ chars = { ["Testy Mage"] = {} } }))
+    local list = w.env.MacroForgeData.chars["Testy Mage"]
+    for i = 1, 30 do list[i] = { name = "M" .. i, icon = 1, body = "/cast Fear" } end
+    w.fire("PLAYER_LOGIN")
+    eq(#w.char, 30)
+    eq((w.env.GetMacroInfo(150)), "M30")
+    w.chat = {}
+    w.fire("PLAYER_LOGIN")
+    eq(#w.chat, 0, "chat lines: " .. chat_dump(w))
+    list[30] = nil
+    w.env.MacroForgeData.remove = { account = {}, chars = { ["Testy Mage"] = { "M30" } } }
+    w.fire("PLAYER_LOGIN")
+    eq(#w.char, 29)
+end)
+
 test("a second login with unchanged data changes nothing and prints nothing", function()
     local w = world({}, data())
     w.fire("PLAYER_LOGIN")

@@ -259,7 +259,7 @@ class Settings:
             account=_typed(cfg, "account", "", str),  # empty = every account folder
             product=_typed(cfg, "product", "", str) or product_for(wow_dir.name),
             max_account_macros=_typed(cfg, "max_account_macros", 120, int),
-            max_char_macros=_typed(cfg, "max_char_macros", 18, int),
+            max_char_macros=_typed(cfg, "max_char_macros", 30, int),
             claude_path=_typed(cfg, "claude_path", "", str),
             agent_model=_typed(cfg, "agent_model", "", str),
             agent_max_budget_usd=_typed(cfg, "agent_max_budget_usd", 0.5, float),

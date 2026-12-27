@@ -35,7 +35,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_defaults_without_config_file(self):
         s = Settings.load(self.tmp)
-        self.assertEqual((s.max_account_macros, s.max_char_macros), (120, 18))
+        self.assertEqual((s.max_account_macros, s.max_char_macros), (120, 30))
         self.assertEqual(s.agent_timeout_seconds, 300)
         for name in ("script", "run", "dump", "console", "tinspect", "click", "logout", "gdisband"):
             self.assertIn(name, s.blocked_commands)

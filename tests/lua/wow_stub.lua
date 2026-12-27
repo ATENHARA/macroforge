@@ -1,6 +1,6 @@
 -- A small fake of the parts of the WoW client API that the MacroForge addon uses.
 -- It is only as good as these assumptions about the real client (documented in docs/TESTING.md):
---   * account macros are indices 1..120, character macros 121..138, stored without gaps
+--   * account macros are indices 1..120, character macros 121..150, stored without gaps
 --   * the game stores every macro body with a trailing newline
 --   * unknown conditionals evaluate to true in SecureCmdOptionParse
 -- Each world has its own global table, so tests cannot affect each other.
@@ -31,7 +31,7 @@ function M.new_world(opts)
         formats_at_shot = {},  -- screenshotFormat at each Screenshot() call
         sounds = {},        -- sound ids passed to PlaySound
     }
-    local ACCOUNT_MAX, CHAR_MAX = opts.account_max or 120, opts.char_max or 18
+    local ACCOUNT_MAX, CHAR_MAX = opts.account_max or 120, opts.char_max or 30
     local env = setmetatable({}, { __index = _G })  -- built-ins (pairs, string...) come from _G
     env._G = env
     w.env = env

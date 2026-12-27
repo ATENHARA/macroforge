@@ -2,7 +2,7 @@
 
 ## Hard limits
 - Body 255 characters, name 16 characters.
-- **Forever (confirmed in game):** 120 account macros + 18 per character (character macros start at index 121).
+- **Forever:** 120 account macros + 30 per character (`Constants.MacroConsts` in Blizzard's interface code, build 71619). Character macros start at index 121 (confirmed in game).
 - Creating, editing and deleting macros through the API is blocked in combat.
 - No delays: the whole macro runs at once. Only one global-cooldown spell can fire per click.
 - `/run` and `/script`: one line each; they cannot cast spells, use items or change targets.
@@ -66,7 +66,7 @@ GetNumMacros()  -- numAccount, numCharacter
 ## Real client vs the wiki: `GetMacroInfo`
 The wiki says `GetMacroInfo(index)` returns `name, icon, body, isLocal`. On the Forever client a real
 export shows **no 4th value**: the per-character flag is absent. Account macros are indices 1..120 and
-character macros 121..138, so MacroForge decides by `index > number of account macros`.
+character macros 121..150, so MacroForge decides by `index > number of account macros`.
 
 ## Confirmed on the Forever beta (toc 16001; first seen on build 1.60.1.70245, unchanged on 70291)
 - `CreateMacro`, `EditMacro`, `DeleteMacro`, `GetMacroInfo` (4th return = isLocal) work as above.
