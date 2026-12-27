@@ -12,8 +12,8 @@ Every macro is checked before it reaches the game: length, commands, conditional
 ## Setup
 You need Windows, WoW: Forever and **Python 3.11 or newer**. There is nothing to pip install.
 
-1. Put this folder somewhere permanent and double-click **`setup.cmd`**. It finds your game, downloads the game
-   data (about 150 MB, first run only) and installs the addon.
+1. Download this repository (**Code > Download ZIP**), unzip it somewhere permanent and double-click
+   **`setup.cmd`**. It finds your game, downloads the game data (about 150 MB, first run only) and installs the addon.
 2. If WoW was running, quit it completely and start it again.
 3. Type `/mf live` in game. It should say `no new macros`.
 
